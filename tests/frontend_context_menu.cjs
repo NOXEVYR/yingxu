@@ -189,3 +189,14 @@ test('blank-area and project note targets are captured, while unsaved cancellati
   s.app.showMenu(s.element('unused','unused'),'project','another');
   assert.deepEqual(JSON.parse(JSON.stringify(s.app.state.menu.location)),{project_id:'another',category:'scripts',folder_id:null});
 });
+
+test('project folder action keeps management documents reachable without replacing a dirty editor',async()=>{
+  const s=setup(),draft={key:'file:editing',dirty:true,draft:'unsaved'};
+  Object.assign(s.app.state,{projectId:'current',activeKey:draft.key,tabs:[draft]});
+  s.app.showMenu(s.element('unused','unused'),'project','captured-project');
+  assert.match(s.node('#resourceMenu').innerHTML,/在资源管理器中打开/);
+  const captured=s.app.state.menu;s.app.state.projectId='another';
+  await s.app.runMenu('reveal-project',captured);
+  assert.deepEqual(JSON.parse(JSON.stringify(s.calls.at(-1))),['/api/open-folder',{method:'POST',body:{project_id:'captured-project'}}]);
+  assert.equal(s.app.state.activeKey,draft.key);assert.equal(s.app.state.tabs[0],draft);assert.equal(draft.draft,'unsaved');
+});

@@ -55,6 +55,7 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--manifest-output", type=Path, help="Optional separate build record for a staged EXE")
     parser.add_argument("--test", action="store_true")
+    parser.add_argument("--skip-registry-tests", action="store_true", help="Explicitly skip the disposable HKCU registration fixture; report it as untested")
     parser.add_argument("--test-runtime-root", type=Path, help="Use this verified runtime directory for native WebView and media fixtures")
     parser.add_argument("--test-app-root", type=Path, help="Use this extracted/candidate application root for native tests (defaults to the supplied runtime's parent)")
     parser.add_argument("--test-fixture-root", type=Path, help="Place native test processes and fixtures in this owned existing directory")
@@ -86,6 +87,8 @@ def main():
         test_environment["TMPDIR"] = str(fixture_root)
         test_environment["YINGXU_WEBVIEW2_MODE"] = "bundled"
         test_environment["PYTHONUTF8"] = "1"
+        if args.skip_registry_tests:
+            test_environment["YINGXU_TEST_SKIP_REGISTRY"] = "1"
     if args.test_runtime_root is not None and not runtime_root.is_dir():
         raise SystemExit("The requested native test runtime directory does not exist.")
     if args.test_runtime_root is not None and args.test and (
@@ -128,7 +131,8 @@ def main():
             for name, member in members.items():
                 (folder / name).write_bytes(archive.read(member))
         common = [str(compiler), "/nologo", "/optimize+", "/platform:x64", "/utf8output",
-                  "/reference:System.dll", "/reference:System.Core.dll", "/reference:System.Web.Extensions.dll"]
+                  "/reference:System.dll", "/reference:System.Core.dll", "/reference:System.Web.Extensions.dll",
+                  "/reference:System.Xml.dll", "/reference:System.IO.Compression.dll"]
         if args.test:
             tests = folder / "desktop-tests.exe"
             compile_native(common + ["/target:exe", f"/out:{tests}", str(DESKTOP / "Core.cs"),
@@ -161,12 +165,16 @@ def main():
             f"/reference:{folder / 'Microsoft.Web.WebView2.WinForms.dll'}",
             f"/win32manifest:{native_manifest}", f"/win32icon:{DESKTOP / 'brand.ico'}",
             f"/resource:{DESKTOP / 'brand.ico'},brand.ico"]
-        for name in ('quick-reader.html', 'quick-reader.css', 'quick-reader.js', 'markdown-preview.js', 'obsidian-images.js', 'quick-video.html', 'quick-video.js', 'video-player.js', 'video-player.css'):
+        for name in ('quick-reader.html', 'quick-reader.css', 'quick-reader.js', 'quick-xmind.html', 'quick-xmind.css', 'quick-xmind.js', 'markdown-preview.js', 'document-search.js', 'document-search.css', 'obsidian-images.js', 'quick-video.html', 'quick-video.js', 'video-player.js', 'video-player.css'):
             command.append(f"/resource:{ROOT / 'frontend' / name},{name}")
         for name in members:
             command.append(f"/resource:{folder / name},{name}")
-        compile_native(command + [str(DESKTOP / "Core.cs"), str(DESKTOP / "IsolatedStartup.cs"), str(DESKTOP / "Integration.cs"), str(DESKTOP / "Capture.cs"), str(DESKTOP / "Program.cs"), str(DESKTOP / "QuickReader.cs"), str(DESKTOP / "QuickWindowChrome.cs"), str(DESKTOP / "QuickVideoResource.cs")], check=True)
+        compile_native(command + [str(DESKTOP / "Core.cs"), str(DESKTOP / "IsolatedStartup.cs"), str(DESKTOP / "Integration.cs"), str(DESKTOP / "Capture.cs"), str(DESKTOP / "Program.cs"), str(DESKTOP / "QuickReader.cs"), str(DESKTOP / "QuickXMindDocument.cs"), str(DESKTOP / "QuickWindowChrome.cs"), str(DESKTOP / "QuickVideoResource.cs")], check=True)
         if args.test:
+            xmind_tests = folder / "quick-xmind-tests.exe"
+            xmind_command = ["/target:exe" if item == "/target:winexe" else f"/out:{xmind_tests}" if item.startswith("/out:") else item for item in command]
+            compile_native(xmind_command + ["/main:YingXu.Desktop.QuickXMindTests", str(DESKTOP / "Core.cs"), str(DESKTOP / "IsolatedStartup.cs"), str(DESKTOP / "Integration.cs"), str(DESKTOP / "Capture.cs"), str(DESKTOP / "Program.cs"), str(DESKTOP / "QuickReader.cs"), str(DESKTOP / "QuickXMindDocument.cs"), str(DESKTOP / "QuickWindowChrome.cs"), str(DESKTOP / "QuickVideoResource.cs"), str(DESKTOP / "QuickXMindTests.cs")], check=True)
+            subprocess.run([str(xmind_tests), str(fixture_root)], check=True, timeout=30, env=test_environment)
             instance_tests = folder / "single-instance-tests.exe"
             compile_native(common + ["/target:exe", f"/out:{instance_tests}", str(DESKTOP / "Core.cs"),
                 str(DESKTOP / "Integration.cs"), str(DESKTOP / "SingleInstanceTests.cs")], check=True)
@@ -174,19 +182,19 @@ def main():
             lifecycle = folder / "lifecycle-tests.exe"
             lifecycle_command = [value for value in command if not value.startswith('/target:') and not value.startswith('/out:')]
             compile_native(lifecycle_command + ["/target:exe", f"/out:{lifecycle}", "/main:YingXu.Desktop.LifecycleTests",
-                str(DESKTOP / "Core.cs"), str(DESKTOP / "IsolatedStartup.cs"), str(DESKTOP / "Integration.cs"), str(DESKTOP / "Capture.cs"), str(DESKTOP / "Program.cs"), str(DESKTOP / "QuickReader.cs"), str(DESKTOP / "QuickWindowChrome.cs"), str(DESKTOP / "QuickVideoResource.cs"),
+                str(DESKTOP / "Core.cs"), str(DESKTOP / "IsolatedStartup.cs"), str(DESKTOP / "Integration.cs"), str(DESKTOP / "Capture.cs"), str(DESKTOP / "Program.cs"), str(DESKTOP / "QuickReader.cs"), str(DESKTOP / "QuickXMindDocument.cs"), str(DESKTOP / "QuickWindowChrome.cs"), str(DESKTOP / "QuickVideoResource.cs"),
                 str(DESKTOP / "LifecycleTests.cs")], check=True)
             subprocess.run([str(lifecycle),str(test_app_root)],check=True,timeout=30,env=test_environment)
             update_tests = folder / "incremental-install-tests.exe"
             compile_native(lifecycle_command + ["/target:exe", f"/out:{update_tests}", "/main:YingXu.Desktop.IncrementalInstallTests",
                 str(DESKTOP / "Core.cs"), str(DESKTOP / "IsolatedStartup.cs"), str(DESKTOP / "Integration.cs"), str(DESKTOP / "Capture.cs"),
-                str(DESKTOP / "Program.cs"), str(DESKTOP / "QuickReader.cs"), str(DESKTOP / "QuickWindowChrome.cs"), str(DESKTOP / "QuickVideoResource.cs"),
+                str(DESKTOP / "Program.cs"), str(DESKTOP / "QuickReader.cs"), str(DESKTOP / "QuickXMindDocument.cs"), str(DESKTOP / "QuickWindowChrome.cs"), str(DESKTOP / "QuickVideoResource.cs"),
                 str(DESKTOP / "IncrementalInstallTests.cs")], check=True)
             subprocess.run([str(update_tests),str(test_app_root)],check=True,timeout=30,env=test_environment)
             reader_tests = folder / "quick-reader-tests.exe"
             compile_native(lifecycle_command + ["/target:exe", f"/out:{reader_tests}", "/main:YingXu.Desktop.QuickReaderTests",
                 str(DESKTOP / "Core.cs"), str(DESKTOP / "IsolatedStartup.cs"), str(DESKTOP / "Integration.cs"), str(DESKTOP / "Capture.cs"), str(DESKTOP / "Program.cs"),
-                str(DESKTOP / "QuickReader.cs"), str(DESKTOP / "QuickWindowChrome.cs"), str(DESKTOP / "QuickVideoResource.cs"), str(DESKTOP / "QuickReaderTests.cs")], check=True)
+                str(DESKTOP / "QuickReader.cs"), str(DESKTOP / "QuickXMindDocument.cs"), str(DESKTOP / "QuickWindowChrome.cs"), str(DESKTOP / "QuickVideoResource.cs"), str(DESKTOP / "QuickReaderTests.cs")], check=True)
             reader_result = subprocess.run([str(reader_tests), str(test_app_root), str(runtime_root), str(fixture_root)], capture_output=True, text=True, encoding='utf-8', timeout=180, env=test_environment)
             print(reader_result.stdout, end='')
             if reader_result.stderr: print(reader_result.stderr, end='')
@@ -208,7 +216,7 @@ def main():
         if args.isolated_test_units:
             units = folder / "isolated-startup-tests.exe"
             unit_command = ["/target:exe" if item == "/target:winexe" else f"/out:{units}" if item.startswith("/out:") else item for item in command]
-            compile_native(unit_command + ["/main:YingXu.Desktop.IsolatedStartupTests", str(DESKTOP / "Core.cs"), str(DESKTOP / "IsolatedStartup.cs"), str(DESKTOP / "Integration.cs"), str(DESKTOP / "Capture.cs"), str(DESKTOP / "Program.cs"), str(DESKTOP / "QuickReader.cs"), str(DESKTOP / "QuickWindowChrome.cs"), str(DESKTOP / "QuickVideoResource.cs"), str(DESKTOP / "IsolatedStartupTests.cs")], check=True)
+            compile_native(unit_command + ["/main:YingXu.Desktop.IsolatedStartupTests", str(DESKTOP / "Core.cs"), str(DESKTOP / "IsolatedStartup.cs"), str(DESKTOP / "Integration.cs"), str(DESKTOP / "Capture.cs"), str(DESKTOP / "Program.cs"), str(DESKTOP / "QuickReader.cs"), str(DESKTOP / "QuickXMindDocument.cs"), str(DESKTOP / "QuickWindowChrome.cs"), str(DESKTOP / "QuickVideoResource.cs"), str(DESKTOP / "IsolatedStartupTests.cs")], check=True)
             unit_result = subprocess.run([str(units)], check=True, capture_output=True, text=True, encoding="utf-8", timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), env=test_environment)
             print(unit_result.stdout, end="")
         metadata = require_native_identity(exe, identity)

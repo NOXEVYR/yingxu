@@ -28,6 +28,7 @@
   line-height:1.5;
 }
 .video-review-docked { height:100%; }
+.video-review-docked>summary { display:none; }
 .video-review button,
 .video-trim-timeline button,
 .video-frame-inspector button {

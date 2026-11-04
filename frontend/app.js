@@ -54,32 +54,25 @@ function applyWorkbenchLayout() {
   $('#workspace')?.classList?.toggle('collaboration-workspace-view',state.section === 'context' && !activeTab());
   applyVideoWorkspaceLayout();
 }
-function videoLibraryVisible(tab = activeTab()) {
-  return tab?.videoLibraryViews?.[preference('workspace_layout')] ?? !focusWorkbench();
-}
+function videoLibraryVisible(tab=activeTab()) { return tab?.videoLibraryViews?.[preference('workspace_layout')] ?? !focusWorkbench(); }
 function applyVideoWorkspaceLayout() {
-  const tab=activeTab(),video=tab?.item?.kind==='video' && !tab.loading && !tab.error;
+  const tab=activeTab(),video=tab?.item?.kind==='video'&&!tab.loading&&!tab.error;
   $('.app-shell')?.classList?.toggle('video-workspace-active',!!video);
   $('#workspace')?.classList?.toggle('video-workspace',!!video);
-  $('#workspace')?.classList?.toggle('video-library-visible',!!video && videoLibraryVisible(tab));
-  $('#workspace')?.classList?.toggle('video-tools-open',!!video && !!tab.videoToolsOpen);
-  if (!video) return;
+  $('#workspace')?.classList?.toggle('video-library-visible',!!video&&videoLibraryVisible(tab));
+  $('#workspace')?.classList?.toggle('video-tools-open',!!video&&!!tab.videoToolsOpen);
+  if(!video)return;
   const library=$('[data-action="toggle-video-library"]');
   if(library){library.setAttribute('aria-expanded',String(videoLibraryVisible(tab)));library.title=videoLibraryVisible(tab)?'收起素材列表':'显示素材列表';}
-  const tools=$('#videoToolsToggle');
-  if(tools)tools.setAttribute('aria-expanded',String(!!tab.videoToolsOpen));
-  for(const button of $$('[data-video-mode]')){
-    const selected=button.dataset.videoMode===preference('workspace_layout');
-    button.setAttribute('aria-pressed',String(selected));button.classList.toggle('active',selected);
-  }
+  const tools=$('#videoToolsToggle');if(tools)tools.setAttribute('aria-expanded',String(!!tab.videoToolsOpen));
+  for(const button of $$('[data-video-mode]')){const selected=button.dataset.videoMode===preference('workspace_layout');button.setAttribute('aria-pressed',String(selected));button.classList.toggle('active',selected);}
 }
 function videoWorkspaceToolbar(tab) {
   if(tab.item.kind!=='video')return '';
-  return `<div class="video-mode-switch" role="group" aria-label="视频工作台布局"><button type="button" data-workspace-layout="classic" data-video-mode="classic" title="原工作台：浏览素材并审片">浏览</button><button type="button" data-workspace-layout="focus" data-video-mode="focus" title="聚焦工作台：扩大画面与剪辑时间轴">聚焦</button></div><button type="button" class="button button-ghost button-small" data-action="toggle-video-library" aria-controls="library" aria-expanded="${videoLibraryVisible(tab)}">${icon('list')}素材</button><button id="videoToolsToggle" type="button" class="button button-ghost button-small" data-action="toggle-video-tools" aria-controls="inspector" aria-expanded="${!!tab.videoToolsOpen}">${icon('panel')}工具</button>`;
+  return `<div class="video-mode-switch" role="group" aria-label="视频工作台布局"><button type="button" data-workspace-layout="classic" data-video-mode="classic" title="浏览素材与审片">浏览</button><button type="button" data-workspace-layout="focus" data-video-mode="focus" title="聚焦视频与剪辑时间轴">聚焦</button></div><button type="button" class="button button-ghost button-small" data-action="toggle-video-library" aria-controls="library" aria-expanded="${videoLibraryVisible(tab)}">${icon('list')}素材</button><button id="videoToolsToggle" type="button" class="button button-ghost button-small" data-action="toggle-video-tools" aria-controls="inspector" aria-expanded="${!!tab.videoToolsOpen}">${icon('panel')}工具</button>`;
 }
 async function setWorkspaceLayout(value) {
   if (!['classic','focus'].includes(value) || value === preference('workspace_layout') || state.layoutSaving) return;
-  const previousFocus=document.activeElement;
   state.layoutSaving = true; renderNavigation();
   try {
     const saved = await api('/api/settings',{method:'PATCH',body:{workspace_layout:value}});
@@ -88,8 +81,7 @@ async function setWorkspaceLayout(value) {
     applyWorkbenchLayout(); renderNavigation();
     if (state.section === 'skills') renderSkills();
     const tools = $('#workspaceTools'); if (tools) tools.open = false;
-    if(previousFocus?.isConnected && previousFocus.matches?.('[data-video-mode]'))previousFocus.focus();
-    else $('#workspaceToolsSummary')?.focus();
+    $('#workspaceToolsSummary')?.focus();
     toast(value === 'focus' ? '已切换到聚焦工作台。' : '已切换到原工作台。');
   } finally { state.layoutSaving = false; renderNavigation(); }
 }
@@ -105,7 +97,7 @@ async function api(path, options = {}) {
   if (state.migrationBusy && options.method && !['GET','HEAD'].includes(options.method.toUpperCase()) && !['/api/project-storage/migration','/api/updates/check','/api/updates/open'].includes(path)) throw new Error('项目正在迁移，请完成后再编辑或导入。');
   const init = {...options,headers:{Accept:'application/json',...(options.headers || {})}};
   if (options.body !== undefined) { const body = window.yingxuDesktopOpenFolder && window.chrome?.webview?.postMessage && options.method === 'POST' && (path === '/api/open-folder' || (path === '/api/open' && options.body?.action === 'reveal')) ? {...options.body,native_open:true} : options.body; init.body = JSON.stringify(body); init.headers['Content-Type'] = 'application/json'; }
-  if ((options.method && options.method !== 'GET') || /^\/api\/(?:updates\/(?:status|cache|automatic\/status|install\/status)|mcp\/status|ai-tasks(?:\/[^?]*)?|ai-connections(?:\/[^?]*)?|ai-calls\/status|ai-hub-sources(?:\/[^?]*)?)(?:\?|$)/.test(path)) init.headers['X-YingXu-Token'] = state.bootstrap?.token || '';
+  if ((options.method && options.method !== 'GET') || /^\/api\/(?:updates\/(?:status|cache|automatic\/status|install\/status)|mcp\/status|production(?:\/[^?]*)?|ai-tasks(?:\/[^?]*)?|ai-connections(?:\/[^?]*)?|ai-calls\/status|ai-hub-sources(?:\/[^?]*)?)(?:\?|$)/.test(path)) init.headers['X-YingXu-Token'] = state.bootstrap?.token || '';
   let response;
   try { response = await fetch(path, init); const connection = $('#connectionState'); if (connection) connection.textContent = '本地连接正常'; }
   catch(error) { if (error.name === 'AbortError') throw error; const connection = $('#connectionState'); if (connection) connection.textContent = '连接暂时中断'; throw new Error('本地服务暂时无法连接。请确认映序仍在运行，然后重试。'); }
@@ -240,6 +232,11 @@ function openDocumentSearch() {
 function revealDocumentMatch(match,focus=false) {
   const tab=activeTab();if (!documentSearchable(tab) || !markdownInputReady(tab)) return false;documentSearchTab=tab;
   if (tab.item.kind==='docx') return (tab.docxEditor || tab.docxPreview)?.revealMatch(match,{focus});
+  const readerKey=tab.mode==='preview'?'previewReader':'sourceReader',readerParent=tab.mode==='preview'?$('#markdownPreview'):$('#textReader');
+  if(readerParent && (tab[readerKey] || (!tab.content?.editable && tab.draft.length>window.YingXuPreview.PAGE_CHARACTERS))){
+    if(!tab[readerKey] || tab.readingModel?.source!==tab.draft)mountReading(tab,readerParent,readerKey==='sourceReader');
+    return tab[readerKey].revealMatch(match);
+  }
   if (tab.mode==='preview' || (tab.item.kind==='html' && tab.mode!=='edit')) { tab.mode=canUseMarkdownEditor(tab)?'live':'edit';renderEditorToolbar(tab);renderEditorBody(tab); }
   if (tab.markdownEditor && tab.mode!=='preview') return tab.markdownEditor.revealMatch({...match,focus});
   const field=tab.item.kind==='html' ? $('#htmlSource') : $('#textEditor'); if (!field) return false;
@@ -313,7 +310,7 @@ async function projectLibraryDialog(projectId) {
   if ($('#appDialog').open) return;
   if (!window.YingXuProjectLibrary) throw new Error('项目库尚未载入，请重新打开工作台。');
   if (!projectLibraryUI) projectLibraryUI = window.YingXuProjectLibrary.install({api,showDialog,choose,toast,escapeHtml,refreshProjects:async () => { await refreshProjects(); renderInspector(); },
-    openFolder:projectFolderImportDialog,deleteContents:trashProjectCategory,
+    openFolder:projectFolderImportDialog,deleteContents:trashProjectCategory,createProject:newProjectDialog,deleteProject:async id=>{if(!await guardProperties())return false;return trashProject(id);},
     getSelectedFolder:sidebarProjectFolder,onFolderChange:(folder,data) => { if (state.projectLibraryFolder !== folder) $('#projectList').scrollTop = 0; state.projectLibraryFolder = folder; state.projectLibrary = data; storage.set('yingxu:project-library-folder',folder); renderNavigation(); },
     selectProject:async id => { if (!await guardProperties()) return false; state.section = 'assets'; state.activeKey = null; await selectProject(id); renderWorkspace(); configureSection(); return true; }});
   return projectLibraryUI.open(projectId ? {projectId} : undefined);
@@ -371,11 +368,12 @@ function renderNavigation() {
   const skillsNavigation = focusWorkbench() && state.section === 'skills' ? workflowController()?.navigation?.() : null;
   const collaborationNavigation = focusWorkbench() && state.section === 'context' && !!state.bootstrap?.capabilities?.ai_collaboration_tasks;
   $('#categoryNav').innerHTML = skillsNavigation ? skillNavigationHtml(skillsNavigation) : collaborationNavigation ? collaborationNavigationHtml() : categoryDefs.map(category => `${['scripts','characters','previs','delivery'].includes(category.key) ? '<div class="nav-category-divider" role="separator"></div>' : ''}<button class="nav-item ${state.section === 'assets' && state.category === category.key ? 'active' : ''}" data-category="${category.key}">${icon(category.icon)}<span>${category.label}</span>${counts[category.key] ? `<small class="nav-count">${counts[category.key]}</small>` : ''}</button>`).join('');
+  if(!skillsNavigation&&!collaborationNavigation)$('#categoryNav').innerHTML+=`<div class="nav-category-divider" role="separator"></div><button type="button" class="nav-item ${state.section==='production'?'active':''}" data-section="production">${icon('video')}<span>集数审核</span></button>`;
   $('#categoryNav').classList?.toggle('skill-focus-navigation',!!skillsNavigation);
   $('#categoryNav').classList?.toggle('collaboration-focus-navigation',collaborationNavigation);
   if(navFocus){const button=$$('button',navRoot).find(node=>!node.disabled && Object.entries(navFocus).every(([key,value])=>node.dataset[key]===value));button?.focus({preventScroll:true});navRoot.scrollTop=navScroll;}
   if ($('#sidebarResourceTitle')) $('#sidebarResourceTitle').textContent = skillsNavigation ? 'SKILL 管理' : collaborationNavigation ? 'AI 协作' : '创作资源';
-  const workspaceSections = [{key:'skills',label:'SKILL 库',icon:'skills'},{key:'context',label:'AI 协作',icon:'context'},{key:'trash',label:'回收站',icon:'trash'}];
+  const workspaceSections = [{key:'production',label:'集数审核',icon:'video'},{key:'skills',label:'SKILL 库',icon:'skills'},{key:'context',label:'AI 协作',icon:'context'},{key:'trash',label:'回收站',icon:'trash'}];
   const tools = $('#workspaceToolsNav');
   if (tools) tools.innerHTML = `<button type="button" class="workspace-tool ${state.section === 'assets' ? 'active' : ''}" data-action="return-workspace">${icon('grid')}<span>创作资源</span></button>` + workspaceSections.map(section => `<button type="button" class="workspace-tool ${state.section === section.key ? 'active' : ''}" data-section="${section.key}" ${state.section === section.key ? 'aria-current="page"' : ''}>${icon(section.icon)}<span>${section.label}</span></button>`).join('') + `<div class="nav-category-divider" role="separator"></div><div id="workspaceMode" class="workspace-layout-switch" role="group" aria-label="映序模式"><span>映序模式</span><div>${[['classic','原工作台'],['focus','聚焦工作台']].map(([key,label])=>`<button type="button" class="button button-small ${preference('workspace_layout') === key ? 'button-primary' : 'button-secondary'}" data-workspace-layout="${key}" aria-pressed="${preference('workspace_layout') === key}" ${state.layoutSaving ? 'disabled' : ''}>${label}</button>`).join('')}</div></div>`;
   const toolsLabel = $('#workspaceToolsLabel');
@@ -480,16 +478,17 @@ async function selectSidebarProject(id) {
 async function selectCategory(category) { if ((state.section !== 'assets' || state.category !== category || state.folderId) && !await guardProperties()) return; if (state.section !== 'assets') { state.q = ''; $('#searchInput').value = ''; } state.section = 'assets'; state.category = category; state.folderId = null; state.folderPage = 0; state.folderScope = 'current'; state.selectedIds.clear(); state.offset = 0; renderNavigation(); renderHero(); configureSection(); await loadItems(); }
 async function selectSection(section) { if (!await guardProperties()) return; if (state.section==='assets' && section!=='assets') { rememberWorkspace();state.handoffSelection={projectId:state.projectId,ids:[...state.selectedIds]}; } if (state.section !== section) { state.q = ''; $('#searchInput').value = ''; } state.section = section; state.offset = 0; state.activeKey = null; state.selectedIds.clear(); renderWorkspace(); renderNavigation(); renderHero(); configureSection(); await loadSection(); }
 function configureSection() {
+  syncProductionPane();
   applyWorkbenchLayout();
   const heading=$('.library-toolbar');if(heading)heading.hidden=['skills','context'].includes(state.section);
   const isAssets = state.section === 'assets'; const back=$('#returnWorkspaceButton'); if(back)back.hidden=isAssets; $('.filterbar').hidden = !isAssets; $('.view-switch').hidden = !isAssets; $('.library-footer').hidden = state.section === 'context'; $('#folderToolbar').hidden = !isAssets; $('#folderStrip').hidden = !isAssets;
   $('#sectionTitle').textContent = state.section === 'skills' ? '全部 SKILL' : state.section === 'context' ? '任务与成果' : state.section === 'trash' ? '已删除的内容' : state.folderId ? state.folders.find(folder => String(folder.id) === String(state.folderId))?.name || categoryLabel(state.category) : categoryLabel(state.category);
   $('#searchInput').placeholder = state.section === 'skills' ? '搜索 SKILL 名称与用途…' : state.section === 'trash' ? '搜索回收站…' : '搜索素材、剧本、标签…';
-  $('#advancedSearch').disabled = !isAssets; $('#searchInput').disabled = state.section === 'context'; $('#folderScope').hidden = state.category === 'all'; $('#folderScope').value = state.folderScope;
+  $('#advancedSearch').disabled = !isAssets; $('#searchInput').disabled = ['context','production'].includes(state.section); $('#folderScope').hidden = state.category === 'all'; $('#folderScope').value = state.folderScope;
   $$('.view-switch button').forEach(button => button.classList.toggle('active',button.dataset.view === state.view));
   if (state.section !== 'assets') $('#activeQuery').hidden = true;
 }
-async function loadSection() { if (state.section === 'skills') return loadSkills(); if (state.section === 'context') return loadContext(); if (state.section === 'trash') return loadTrash(); return loadItems(); }
+async function loadSection() { if (state.section === 'production') return loadProduction(); if (state.section === 'skills') return loadSkills(); if (state.section === 'context') return loadContext(); if (state.section === 'trash') return loadTrash(); return loadItems(); }
 
 async function loadItems() {
   state.listController?.abort(); const controller = new AbortController(); state.listController = controller; const sequence = ++state.listSequence;
@@ -514,7 +513,7 @@ function visualHtml(item) {
   const duration = item.metadata?.duration; return `<div class="card-visual ${escapeHtml(item.kind)}">${document}${thumb}<span class="file-kind">${icon(kindIcons[item.kind])}${escapeHtml(item.ext?.replace('.','').toUpperCase() || kindLabels[item.kind] || 'FILE')}</span><span class="card-drag-handle" data-drag-file="${escapeHtml(item.id)}" draggable="false" role="button" tabindex="0" title="按住拖出真实文件（桌面版）" aria-label="拖出 ${escapeHtml(item.name)}">${icon('upload')}</span>${item.kind === 'video' ? `<span class="card-play">${icon('play')}</span>` : ''}${duration ? `<span class="card-duration">${escapeHtml(duration)} 秒</span>` : ''}</div>`;
 }
 function itemCheckbox(item) { return `<label class="item-selection"><input type="checkbox" data-select-item="${escapeHtml(item.id)}" aria-label="选择 ${escapeHtml(item.name)}" ${state.selectedIds.has(String(item.id)) ? 'checked' : ''}></label>`; }
-function itemMenuButton(item) { return `<button class="icon-button resource-more-button" data-item-menu="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.name)} 文件选项" title="文件选项">${icon('more')}</button>`; }
+function itemMenuButton(item) { const more=`<button class="icon-button resource-more-button" data-item-menu="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.name)} 文件选项" title="文件选项">${icon('more')}</button>`; return item.kind==='excalidraw'?`<span class="canvas-card-actions"><button type="button" class="icon-button" data-canvas-rename="${escapeHtml(item.id)}" title="重命名画板" aria-label="重命名 ${escapeHtml(item.name)}">${icon('file')}</button><button type="button" class="icon-button" data-canvas-trash="${escapeHtml(item.id)}" title="移入映序回收站（可恢复）" aria-label="删除 ${escapeHtml(item.name)}（可恢复）">${icon('trash')}</button>${more}</span>`:more; }
 function cardHtml(item,board = false) { const metadata = item.metadata || {}; return `<article class="resource-card ${state.activeKey === `file:${item.id}` ? 'selected' : ''} ${state.selectedIds.has(String(item.id)) ? 'checked' : ''}" tabindex="0" role="button" draggable="true" data-item="${escapeHtml(item.id)}" aria-label="打开 ${escapeHtml(item.name)}" title="${escapeHtml(item.name)}">${itemCheckbox(item)}${itemMenuButton(item)}${visualHtml(item)}<div class="card-copy"><h3 class="card-name">${escapeHtml(item.name)}</h3><div class="card-meta">${statusHtml(item.status)}<span>${escapeHtml(item.folder_path || categoryLabel(item.category))}</span></div>${board && (metadata.shot_number || metadata.shot_size || metadata.duration) ? `<div class="board-shot-details">${[metadata.shot_number ? `镜 ${metadata.shot_number}` : '',metadata.shot_size,metadata.duration ? `${metadata.duration}s` : ''].filter(Boolean).map(value => `<span>${escapeHtml(value)}</span>`).join('')}</div>` : ''}${item.tags?.length ? `<div class="card-tags">${item.tags.slice(0,3).map(tag => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div>` : ''}</div></article>`; }
 function rowHtml(item) { return `<div class="resource-row ${state.activeKey === `file:${item.id}` ? 'selected' : ''} ${state.selectedIds.has(String(item.id)) ? 'checked' : ''}" tabindex="0" role="button" draggable="true" data-item="${escapeHtml(item.id)}" aria-label="打开 ${escapeHtml(item.name)}">${itemCheckbox(item)}<div class="row-thumb">${icon(kindIcons[item.kind])}${['image','video'].includes(item.kind) ? `<img draggable="false" data-thumbnail="${escapeHtml(item.id)}" data-url="${escapeHtml(item.thumbnail_url || `/api/thumbnail/${encodeURIComponent(item.id)}`)}" alt="" loading="lazy" decoding="async" hidden>` : ''}</div><div class="row-copy"><div class="row-name">${escapeHtml(item.name)}</div><div class="row-tags">${escapeHtml((item.tags || []).join(' · ') || item.folder_path || kindLabels[item.kind] || '文件')}</div></div><span class="row-category">${escapeHtml(categoryLabel(item.category))}</span>${statusHtml(item.status)}<span class="row-date">${formatDate(item.updated || item.mtime)}</span>${itemMenuButton(item)}</div>`; }
 function renderItems() {
@@ -628,13 +627,24 @@ function bindFolderSelector(dialog,categorySelector,folderSelector,projectId,ini
   }; $(categorySelector).addEventListener('change',populate); populate();
 }
 function requireFolderSelection(selector) { const select = $(selector); if (select.disabled || select.dataset.loadState === 'loading') throw new Error('文件夹列表正在加载，请稍后重试。'); if (select.dataset.loadState === 'error') throw new Error('文件夹列表未能读取，请重新选择分类或重新打开此窗口。'); }
+let entityCreationBusy=false, pendingCreatedProject=null, pendingCreatedCanvas=null;
+const entityCreationTimes={project:0,canvas:0};
 async function newCanvasDialog(location) {
-  const target = location || {project_id:state.projectId,category:state.category,folder_id:state.folderId};
-  const category = target.category === 'all' ? 'unclassified' : target.category;
-  showDialog({title:'新建画板',subtitle:`保存为 .excalidraw 文件 · ${categoryLabel(category)}`,submit:'创建并打开',body:'<div class="field"><label for="canvasName">画板名称</label><input id="canvasName" name="name" value="未命名画板" maxlength="100" required autofocus></div>',onSubmit:async form => {
-    const item=await api('/api/items',{method:'POST',body:{project_id:target.project_id,category,folder_id:target.folder_id || null,name:new FormData(form).get('name'),format:'excalidraw'}});
-    await refreshProjects();await loadItems();await openItem(item.id);
-  }});
+  if(entityCreationBusy || Date.now()-entityCreationTimes.canvas<600)return false;
+  entityCreationBusy=true;
+  const target={...(location||{project_id:state.projectId,category:state.category,folder_id:state.folderId})};
+  try{
+    if(!await guardProperties())return false;
+    if(!target.project_id&&!pendingCreatedCanvas){toast('先新建或打开一个项目，再添加画板。','info');return false;}
+    entityCreationTimes.canvas=Date.now();
+    if(!pendingCreatedCanvas){const category=target.category==='all'?'unclassified':target.category||'unclassified';pendingCreatedCanvas=await api('/api/items',{method:'POST',body:{project_id:target.project_id,category,folder_id:target.folder_id||null,format:'excalidraw'}});}
+    const item=pendingCreatedCanvas;
+    state.projectId=item.project_id;storage.set('yingxu:project',String(item.project_id));state.section='assets';state.category=item.category;state.folderId=item.folder_id||null;state.folderScope='current';state.offset=0;state.selectedIds.clear();
+    await refreshProjects();renderNavigation();renderHero();configureSection();await loadItems();await openItem(item.id);
+    if(activeTab()?.id!==item.id||activeTab()?.error)throw Error('画板暂时未能打开。');
+    pendingCreatedCanvas=null;toast('画板已创建。可随时重命名；保存会更新这张画板。');return true;
+  }catch(error){report(new Error(pendingCreatedCanvas?`画板已创建，打开未完成；再次点击新建只会重试打开这张画板。${error.message||''}`:`${error.message||'创建未完成。'} 如连接中断，请先在资源区核对，再重新创建。`));return false;}
+  finally{entityCreationBusy=false;}
 }
 const canvasTabs = new Set();
 async function newXmindDialog(location) {
@@ -867,7 +877,9 @@ async function performMove(ids,category,folderId,targetProjectId = null) {
 
 async function projectRenameDialog(id) {
   const project = state.projects.find(value => String(value.id) === String(id)); if (!project) return;
-  showDialog({title:'编辑项目',subtitle:'修改显示名称和简介，项目磁盘目录保持不变。',submit:'保存',body:`<div class="field"><label for="renameProjectName">项目名称</label><input id="renameProjectName" name="name" value="${escapeHtml(project.name)}" required maxlength="80"></div><div class="field"><label for="renameProjectDescription">简介</label><textarea id="renameProjectDescription" name="description">${escapeHtml(project.description || '')}</textarea></div>`,onSubmit:async form => { const data = new FormData(form); await api(`/api/projects/${encodeURIComponent(id)}`,{method:'PATCH',body:{name:String(data.get('name')).trim(),description:String(data.get('description')).trim()}}); await refreshProjects(); renderInspector(); toast('项目已更新。'); }});
+  let composing=false;
+  const dialog=showDialog({title:'编辑项目',subtitle:'修改显示名称和简介，项目磁盘目录保持不变。',submit:'保存',body:`<div class="field"><label for="renameProjectName">项目名称</label><input id="renameProjectName" name="name" value="${escapeHtml(project.name)}" required maxlength="80"></div><div class="field"><label for="renameProjectDescription">简介</label><textarea id="renameProjectDescription" name="description">${escapeHtml(project.description || '')}</textarea></div>`,onSubmit:async form => { if(composing){toast('请先确认正在输入的名称。','info');return false;} const data = new FormData(form); await api(`/api/projects/${encodeURIComponent(id)}`,{method:'PATCH',body:{name:String(data.get('name')).trim(),description:String(data.get('description')).trim()}}); await refreshProjects(); renderInspector(); toast('项目已更新。'); }});
+  const input=$('#renameProjectName',dialog);input?.addEventListener('compositionstart',()=>{composing=true;});input?.addEventListener('compositionend',()=>{composing=false;});
 }
 function descendantFolderIds(id) { const result = new Set([String(id)]); let changed = true; while (changed && result.size <= state.folders.length) { changed = false; for (const folder of state.folders) if (result.has(String(folder.parent_id)) && !result.has(String(folder.id))) { result.add(String(folder.id)); changed = true; } } return result; }
 async function folderRenameDialog(id) {
@@ -1214,7 +1226,7 @@ function renderWorkspace() {
   applyReadingLayout(tab);
   applyWorkbenchLayout();
   discardUnusedMarkdownEditors(); renderTabs(); renderInspector(); if (state.section === 'assets') $$('#resourceItems [data-item]').forEach(node => node.classList.toggle('selected',state.activeKey === `file:${node.dataset.item}`));
-  if (!tab) { if($('#editorCanvasLayer'))$('#editorCanvasLayer').hidden=true;$('#editorContent').hidden=false;unmountDocxPreview();unmountDocxEditor();unmountXmindEditor(); stopImageZoomTracking(); stopPreviewMedia(true); $('#editorContent').replaceChildren(); return; }
+  if (!tab) { unmountReading();if($('#editorCanvasLayer'))$('#editorCanvasLayer').hidden=true;$('#editorContent').hidden=false;unmountDocxPreview();unmountDocxEditor();unmountXmindEditor(); stopImageZoomTracking(); stopPreviewMedia(true); $('#editorContent').replaceChildren(); return; }
   renderEditorToolbar(tab); renderEditorBody(tab); renderEditorStatus(tab);
 }
 function readingDocument(tab) {
@@ -1254,6 +1266,78 @@ async function returnToResourceList(key = state.activeKey) {
   renderWorkspace();
   $('#resourceViewport').focus();
 }
+let productionUI=null,productionProject=null;
+function syncProductionPane() {
+  const root=$('#productionWorkspace');if(!root)return;
+  const active=state.section==='production';root.hidden=!active;$('#workspace').hidden=active;
+  if(!active&&productionUI){productionUI.dispose();productionUI=null;productionProject=null;root.replaceChildren();}
+  const quick=$('#quickVideoButton');if(quick){quick.hidden=!!window.yingxuDesktopQuickVideo;if(!quick.firstChild&&window.YingXuVideo)quick.innerHTML=window.YingXuVideo.icon('quick');}
+}
+async function loadProduction() {
+  const root=$('#productionWorkspace');if(!root||state.section!=='production')return;
+  if(!state.projectId){productionUI?.dispose();productionUI=null;productionProject=null;root.textContent='先选择或创建项目，再配置集数与分配。';return;}
+  if(productionUI&&productionProject===state.projectId)return productionUI.reload();
+  productionUI?.dispose();productionProject=state.projectId;
+  if(!window.YingXuProduction){root.textContent='集数审核组件未载入，请重新打开。';return;}
+  stopPreviewMedia(false);
+  productionUI=window.YingXuProduction.mount(root,{api,projectId:state.projectId,projectName:currentProject()?.name||'项目',
+    confirmDiscard:async()=>await choose('还有未保存的审核输入','离开后会丢弃当前输入，已保存的版本和意见保持。',[{key:'cancel',label:'继续编辑',style:'primary'},{key:'discard',label:'放弃输入并离开',style:'secondary'}])==='discard',
+    onOpenItem:async id=>{if(!await guardProperties())return;state.section='assets';renderNavigation();configureSection();await openItem(id);}});
+  await productionUI.ready;
+}
+function currentQuickVideo() {
+  if(state.section==='production')return productionUI?.currentVideo?.()||null;
+  const tab=activeTab();return tab?.item.kind==='video'&&['file','external'].includes(tab.source)&&workspaceVideo?.video.isConnected?{player:workspaceVideo,source:tab.source,id:tab.id}:null;
+}
+const nativeQuickPending=new Map(),browserQuickWindows=new Map();
+let browserQuickTarget=null,browserQuickName=null,browserQuickKey=null;
+function nativeQuickRequest(data) {
+  if(!/^[a-f0-9]{32}$/.test(data.requestId||'')||!window.yingxuDesktopQuickVideo)return;
+  const current=currentQuickVideo();
+  if(!current){window.chrome.webview.postMessage({action:'quick-video-unavailable',requestId:data.requestId});return;}
+  if(state.section==='production')toast('快速模式预览当前源文件；历史版本的核对与审核请继续使用集数页。','info');
+  const timer=setTimeout(()=>nativeQuickPending.delete(data.requestId),40000);
+  nativeQuickPending.set(data.requestId,{...current,timer});
+  window.chrome.webview.postMessage({action:'open-quick-video',requestId:data.requestId,source:current.source,id:current.id,playback:current.player.snapshot()});
+}
+function nativeQuickResult(data) {
+  const pending=nativeQuickPending.get(data.requestId);if(pending){clearTimeout(pending.timer);nativeQuickPending.delete(data.requestId);if(data.ok===true&&pending.player.video.isConnected)pending.player.pause();}
+  if(data.ok===false&&data.error)toast(String(data.error),'error');
+}
+function openQuickVideo() {
+  const current=currentQuickVideo(),nonce=crypto.randomUUID().replaceAll('-','');
+  if(state.section==='production')toast('快速模式预览当前源文件；历史版本的核对与审核请继续使用集数页。','info');
+  const key=current?`${current.source}:${current.id}`:null;
+  const transferring=[...browserQuickWindows.values()].some(entry=>entry.pending);
+  if(browserQuickTarget&&!browserQuickTarget.closed&&(!current||(key===browserQuickKey&&transferring))){browserQuickTarget.focus();return;}
+  if(!browserQuickName)browserQuickName='yingxu-quick-'+nonce;
+  const query=current?new URLSearchParams({source:current.source,id:current.id,handoff:nonce}):new URLSearchParams();
+  const target=window.open('/video-window.html?'+query,browserQuickName,'popup,width=1040,height=680');
+  if(!target){toast('快速播放窗口被浏览器拦截，请允许此站点打开窗口。','info');return;}
+  browserQuickWindows.clear();browserQuickTarget=target;browserQuickKey=key;
+  if(current)browserQuickWindows.set(nonce,{target,...current,playback:current.player.snapshot(),pending:true});
+}
+async function handleQuickWindowMessage(event) {
+  if(event.origin!==location.origin||typeof event.data?.nonce!=='string')return;
+  const data=event.data,entry=browserQuickWindows.get(data.nonce);if(!entry||event.source!==entry.target)return;
+  if(data.action==='quick-window-ready'){entry.target.postMessage({action:'quick-window-state',nonce:data.nonce,playback:entry.playback},location.origin);return;}
+  if(data.action==='quick-window-accepted'){entry.pending=false;if(entry.player.video.isConnected)entry.player.pause();return;}
+  if(data.action==='quick-window-closed'){browserQuickWindows.delete(data.nonce);return;}
+  if(data.action==='quick-window-error'){entry.pending=false;toast(String(data.error||'快速播放窗口未能打开。'),'error');return;}
+  if(data.action==='quick-window-return') {
+    await restoreQuickVideoToWorkspace(entry.source,entry.id,data.playback);
+  }
+}
+async function restoreQuickVideoToWorkspace(source,id,playback) {
+  if(!['file','external'].includes(source)||!/^[a-f0-9]{32}$/.test(id||'')||!playback)return;
+  try{const current=currentQuickVideo();if(current?.source===source&&current.id===id){current.player.restore(playback);current.player.screen.focus();return;}
+    if(!await guardProperties())return;
+    state.section='assets';renderNavigation();configureSection();
+    if(source==='external')await openExternal(id,{workspace:true});else await openItem(id);
+    const next=currentQuickVideo();if(next?.source===source&&next.id===id)next.player.restore(playback);
+  }catch(error){report(error);}
+}
+
 let workspaceVideo = null;
 let workspaceVideoReview = null;
 let imageZoomObserver = null;
@@ -1404,14 +1488,15 @@ function renderEditorToolbar(tab) {
   const text = ['markdown','text','skill'].includes(tab.item.kind); const editable = tab.content?.editable || (tab.source === 'skill' && tab.item.editable);
   const htmlModes = tab.item.kind === 'html' ? `<div class="editor-mode-switch" role="group" aria-label="HTML 视图"><button data-editor-mode="preview" class="${tab.mode === 'preview' ? 'active' : ''}">静态预览</button><button data-editor-mode="edit" class="${tab.mode === 'edit' ? 'active' : ''}">查看源码</button></div>` : '';
   const wordModes = tab.item.kind === 'docx' ? `<div class="editor-mode-switch" role="group" aria-label="Word 视图"><button data-editor-mode="preview" class="${tab.mode === 'preview' ? 'active' : ''}">文档预览</button>${editable ? `<button data-editor-mode="edit" class="${tab.mode === 'edit' ? 'active' : ''}">编辑文字</button>` : ''}</div>` : '';
-  $('#editorToolbar').innerHTML = `${htmlModes}${wordModes}${text ? `<div class="editor-mode-switch" role="group" aria-label="文档视图">${canUseMarkdownEditor(tab) ? `<button data-editor-mode="live" class="${tab.mode === 'live' ? 'active' : ''}">实时预览</button>` : ''}<button data-editor-mode="edit" class="${tab.mode === 'edit' ? 'active' : ''}">${editableMarkdown(tab) ? '源码' : '编辑'}</button><button data-editor-mode="split" class="${tab.mode === 'split' ? 'active' : ''}">双栏</button><button data-editor-mode="preview" class="${tab.mode === 'preview' ? 'active' : ''}">预览</button></div>${markdownToolbarHtml(tab)}` : `<span class="editor-type-label">${icon(kindIcons[tab.item.kind])}${kindLabels[tab.item.kind] || '资源预览'}</span>`}<div class="editor-tool-actions">${tab.source==='file' && tab.item.kind==='markdown' && editable && tab.mode!=='preview' ? `<button type="button" class="button button-ghost button-small" data-action="insert-note-image" title="选择图片插入笔记，也可拖入或粘贴图片">${icon('image')}插入图片</button>` : ''}${readingDocument(tab)?`<button type="button" class="button button-ghost button-small" data-action="toggle-reading-library" aria-controls="library" aria-expanded="${!!tab.showLibrary}" title="${tab.showLibrary ? '收起文件列表，扩大阅读区域' : '显示文件列表，浏览其他文件'}">${icon('list')}${tab.showLibrary ? '专注阅读' : '显示列表'}</button>`:''}${documentSearchable(tab)?`<button type="button" class="icon-button" data-action="find-document" title="查找当前正文 · Ctrl+F" aria-label="查找正文">${icon('search')}</button>`:''}<button type="button" class="icon-button" data-action="capture-screen" title="截图到当前项目并复制图片" aria-label="截图">${icon('image')}</button>${['image','svg'].includes(tab.item.kind) ? `<button class="icon-button" data-action="zoom-out" aria-label="缩小" title="缩小">${icon('minus')}</button><button class="button button-ghost button-small" data-action="zoom-fit">适应</button><span id="imageZoomPercent" class="image-zoom-percent" aria-live="polite" title="图片相对于原始尺寸的比例">图片 —</span><button class="icon-button" data-action="zoom-in" aria-label="放大" title="放大">${icon('plus')}</button>` : ''}${editable && !tab.loading ? `<button class="button button-primary button-small" id="saveContentButton" data-action="save-content" ${!tab.dirty || tab.saving ? 'disabled' : ''}>${icon('save')}${tab.saving ? '保存中' : '保存'}</button>` : ''}${tab.source === 'file' ? `<button class="icon-button" data-action="open-native" title="用本机应用打开" aria-label="用本机应用打开">${icon('open')}</button>` : ''}<button class="icon-button inspector-toggle" data-action="toggle-inspector" title="显示资源信息与关联" aria-label="显示资源信息与关联">${icon('panel')}</button></div>`;
+  $('#editorToolbar').innerHTML = `${htmlModes}${wordModes}${text ? `<div class="editor-mode-switch" role="group" aria-label="文档视图">${canUseMarkdownEditor(tab) ? `<button data-editor-mode="live" class="${tab.mode === 'live' ? 'active' : ''}">实时预览</button>` : ''}<button data-editor-mode="edit" class="${tab.mode === 'edit' ? 'active' : ''}">${!editable ? '查看源码' : editableMarkdown(tab) ? '源码' : '编辑'}</button><button data-editor-mode="split" class="${tab.mode === 'split' ? 'active' : ''}">双栏</button><button data-editor-mode="preview" class="${tab.mode === 'preview' ? 'active' : ''}">预览</button></div>${markdownToolbarHtml(tab)}` : `<span class="editor-type-label">${icon(kindIcons[tab.item.kind])}${kindLabels[tab.item.kind] || '资源预览'}</span>`}<div class="editor-tool-actions">${tab.source==='file' && tab.item.kind==='markdown' && editable && tab.mode!=='preview' ? `<button type="button" class="button button-ghost button-small" data-action="insert-note-image" title="选择图片插入笔记，也可拖入或粘贴图片">${icon('image')}插入图片</button>` : ''}${readingDocument(tab)?`<button type="button" class="button button-ghost button-small" data-action="toggle-reading-library" aria-controls="library" aria-expanded="${!!tab.showLibrary}" title="${tab.showLibrary ? '收起文件列表，扩大阅读区域' : '显示文件列表，浏览其他文件'}">${icon('list')}${tab.showLibrary ? '专注阅读' : '显示列表'}</button>`:''}${documentSearchable(tab)?`<button type="button" class="icon-button" data-action="find-document" title="查找当前正文 · Ctrl+F" aria-label="查找正文">${icon('search')}</button>`:''}<button type="button" class="icon-button" data-action="capture-screen" title="截图到当前项目并复制图片" aria-label="截图">${icon('image')}</button>${['image','svg'].includes(tab.item.kind) ? `<button class="icon-button" data-action="zoom-out" aria-label="缩小" title="缩小">${icon('minus')}</button><button class="button button-ghost button-small" data-action="zoom-fit">适应</button><span id="imageZoomPercent" class="image-zoom-percent" aria-live="polite" title="图片相对于原始尺寸的比例">图片 —</span><button class="icon-button" data-action="zoom-in" aria-label="放大" title="放大">${icon('plus')}</button>` : ''}${editable && !tab.loading ? `<button class="button button-primary button-small" id="saveContentButton" data-action="save-content" ${!tab.dirty || tab.saving ? 'disabled' : ''}>${icon('save')}${tab.saving ? '保存中' : '保存'}</button>` : ''}${tab.source === 'file' ? `<button class="icon-button" data-action="open-native" title="用本机应用打开" aria-label="用本机应用打开">${icon('open')}</button>` : ''}<button class="icon-button inspector-toggle" data-action="toggle-inspector" title="显示资源信息与关联" aria-label="显示资源信息与关联">${icon('panel')}</button></div>`;
   if(tab.item.kind==='video'){
     $('.editor-tool-actions',$('#editorToolbar')).insertAdjacentHTML('afterbegin',videoWorkspaceToolbar(tab));
-    applyVideoWorkspaceLayout();
   }
+  applyVideoWorkspaceLayout();
 }
 function renderEditorBody(tab) {
   if (tab.textComposing || tab.markdownEditor?.isComposing() || activeDocxEditorTab?.docxEditor?.isComposing() || [...canvasTabs].some(value=>value.canvasEditor?.isComposing())) return;
+  unmountReading();
   unmountDocxEditor(); unmountDocxPreview();
   unmountXmindEditor();
   for(const value of canvasTabs)value.canvasEditor.setActive(false);
@@ -1419,7 +1504,7 @@ function renderEditorBody(tab) {
   if($('#editorCanvasLayer'))$('#editorCanvasLayer').hidden=!showingCanvas;$('#editorContent').hidden=showingCanvas;
   stopImageZoomTracking();
   const playingVideo = $('#editorContent video');
-  if (tab.item.kind === 'video' && !tab.loading && !tab.error && playingVideo?.dataset.tabKey === tab.key && playingVideo.dataset.mediaPath === String(tab.item.path || '') && playingVideo.dataset.mediaUrl === String(tab.item.media_url || `/api/media/${encodeURIComponent(tab.item.id)}`)) { playingVideo.setAttribute('aria-label',tab.item.name); return; }
+  if (tab.item.kind === 'video' && !tab.loading && !tab.error && playingVideo?.dataset.tabKey === tab.key && playingVideo.dataset.mediaPath === String(tab.item.path || '') && playingVideo.dataset.mediaUrl === String(tab.item.media_url || `/api/media/${encodeURIComponent(tab.item.id)}`)) { playingVideo.setAttribute('aria-label',tab.item.name); applyVideoWorkspaceLayout(); return; }
   const playingAudio = $('#editorContent audio');
   if (tab.item.kind === 'audio' && !tab.loading && !tab.error && playingAudio?.dataset.tabKey === tab.key && playingAudio.dataset.mediaPath === String(tab.item.path || '') && playingAudio.dataset.queue === JSON.stringify(tab.audioQueue)) { $('.audio-stage h3').textContent = tab.item.name; playingAudio.setAttribute('aria-label',tab.item.name); return; }
   stopPreviewMedia(true);
@@ -1428,8 +1513,10 @@ function renderEditorBody(tab) {
   const item = tab.item;
   if (['markdown','text','skill'].includes(item.kind)) {
     const enhanced = canUseMarkdownEditor(tab); if (tab.mode === 'live' && !enhanced) tab.mode = 'edit';
-    const editorMarkup = enhanced ? '<div id="liveMarkdownHost" class="live-markdown-host"></div>' : `<textarea id="textEditor" class="text-editor" aria-label="${escapeHtml(item.name)} 文本编辑" spellcheck="false" ${!tab.content?.editable ? 'readonly' : ''}></textarea>`;
-    root.innerHTML = `<div class="document-workspace">${markdownDocumentHeading(tab)}${editableMarkdown(tab) && window.YingXuMarkdown && !enhanced ? '<p class="markdown-source-notice">此文档使用源码编辑，以保留混合换行或较大的完整内容。</p>' : ''}<div class="text-workspace ${tab.mode === 'split' ? 'split' : ''}">${tab.mode !== 'preview' ? editorMarkup : ''}${['split','preview'].includes(tab.mode) ? '<article id="markdownPreview" class="markdown-preview"></article>' : ''}</div></div>`;
+    const pagedSource = !tab.content?.editable && tab.draft.length > window.YingXuPreview.PAGE_CHARACTERS;
+    const editorMarkup = pagedSource ? '<article id="textReader" class="markdown-preview" aria-label="只读源码"></article>' : enhanced ? '<div id="liveMarkdownHost" class="live-markdown-host"></div>' : `<textarea id="textEditor" class="text-editor" aria-label="${escapeHtml(item.name)} 文本编辑" spellcheck="false" ${!tab.content?.editable ? 'readonly' : ''}></textarea>`;
+    root.innerHTML = `<div class="document-workspace">${markdownDocumentHeading(tab)}${pagedSource ? `<p class="markdown-source-notice">${escapeHtml(tab.content.notice || '长文只读 · 原文件保持不变')}</p>` : ''}${editableMarkdown(tab) && window.YingXuMarkdown && !enhanced ? '<p class="markdown-source-notice">此文档使用源码编辑，以保留混合换行或较大的完整内容。</p>' : ''}<div class="text-workspace ${tab.mode === 'split' ? 'split' : ''}">${tab.mode !== 'preview' ? editorMarkup : ''}${['split','preview'].includes(tab.mode) ? '<article id="markdownPreview" class="markdown-preview"></article>' : ''}</div></div>`;
+    if (pagedSource && tab.mode !== 'preview') mountReading(tab,$('#textReader'),true);
     if (enhanced && tab.mode !== 'preview') mountMarkdownEditor(tab,$('#liveMarkdownHost'));
     const editor = $('#textEditor'); if (editor) { tab.textComposing=false;editor.addEventListener('compositionstart',()=>{tab.textComposing=true;});editor.addEventListener('compositionend',()=>{tab.textComposing=false;});editor.value = tab.draft; editor.addEventListener('input',() => { tab.draft = preserveTextNewlines(tab.draft,editor.value); markDirty(tab); if ($('#markdownPreview')) updatePreview(tab); }); editor.addEventListener('keydown',event => { if (event.key === 'Tab' && !editor.readOnly) { event.preventDefault(); const start = editor.selectionStart,end = editor.selectionEnd; editor.setRangeText('  ',start,end,'end'); tab.draft = preserveTextNewlines(tab.draft,editor.value); markDirty(tab); updatePreview(tab); } }); }
     updatePreview(tab);
@@ -1480,15 +1567,37 @@ function renderEditorBody(tab) {
   const media = $('video,audio,#mainImage',root); if (media) media.addEventListener('error',() => toast(tab.source === 'external' ? '当前播放环境无法预览此文件；可复制右侧文件路径，使用其他应用打开。' : '预览未能打开；可使用“用本机应用打开”查看文件。','error',6000),{once:true});
   if (['image','svg'].includes(item.kind)) trackImageZoom(tab,$('#mainImage',root));
 }
-function markDirty(tab) { documentSearchUI?.refresh();tab.dirty = true; tab.saved = false; tab.draftStorage = 'pending'; renderTabs(); renderEditorToolbar(tab); renderEditorStatus(tab); persistDrafts(); }
-function renderEditorStatus(tab) { const dirty = tab.dirty || tab.propertiesDirty || tab.videoReviewDirty; $('#editorStatus').innerHTML = `<span class="${dirty ? 'unsaved-state' : 'saved-state'}">${dirty ? (tab.conflict ? '检测到外部更改 · 草稿已保留' : tab.propertiesDirty ? '制作信息未保存' : tab.videoReviewDirty ? '审片记录未保存' : draftStateLabel(tab)) : `${icon('check')}${tab.saved ? '已保存 · 原版本已备份' : tab.content?.editable ? '文件已载入' : '预览模式'}`}</span><span>${tab.content ? `${(tab.item.kind === 'docx' ? tab.paragraphs?.map(value => value.text).join('') || '' : tab.draft || '').length.toLocaleString()} 字符` : formatSize(tab.item.size)}${tab.content?.editable || tab.propertiesDirty || tab.videoReviewDirty ? ' · Ctrl S 保存' : ''}</span>`; }
+function markDirty(tab) {
+  const wasDirty = !!tab.dirty;
+  documentSearchUI?.refresh();tab.dirty = true; tab.saved = false; tab.draftStorage = 'pending'; renderTabs();
+  // A late iframe change can arrive between Save mouse down/up. Keep the
+  // enabled toolbar controls attached while the document remains dirty.
+  if (activeTab() === tab) { if (!wasDirty) renderEditorToolbar(tab); renderEditorStatus(tab); }
+  persistDrafts();
+}
+function renderEditorStatus(tab) { const dirty = tab.dirty || tab.propertiesDirty || tab.videoReviewDirty; $('#editorStatus').innerHTML = `<span class="${dirty ? 'unsaved-state' : 'saved-state'}">${dirty ? (tab.conflict ? '检测到外部更改 · 草稿已保留' : tab.videoReviewDirty ? '审片记录未保存' : tab.propertiesDirty ? '制作信息未保存' : draftStateLabel(tab)) : `${icon('check')}${tab.saved ? '已保存 · 原版本已备份' : tab.content?.editable ? '文件已载入' : '预览模式'}`}</span><span>${tab.content ? `${(tab.item.kind === 'docx' ? tab.paragraphs?.map(value => value.text).join('') || '' : tab.draft || '').length.toLocaleString()} 字符` : formatSize(tab.item.size)}${tab.content?.editable || tab.propertiesDirty || tab.videoReviewDirty ? ' · Ctrl S 保存' : ''}</span>`; }
 let previewTimer;
-function updatePreview(tab) { clearTimeout(previewTimer); previewTimer = setTimeout(() => { if ($('#markdownPreview') && state.activeKey === tab.key) $('#markdownPreview').innerHTML = markdown(tab.draft,tab); },120); }
+let activeReadingTab=null;
+function unmountReading(){if(!activeReadingTab)return;for(const key of ['previewReader','sourceReader']){activeReadingTab[key]?.destroy();delete activeReadingTab[key];}activeReadingTab=null;}
+function mountReading(tab,parent,source=false){
+  const key=source?'sourceReader':'previewReader';tab[key]?.destroy();
+  if(tab.readingModel?.source!==tab.draft)tab.readingModel=window.YingXuPreview.createDocument(tab.draft);
+  tab[key]=window.YingXuPreview.mount({parent,model:tab.readingModel,source,offset:tab.readingOffset||0,onPosition:value=>{tab.readingOffset=value;},inline:text=>markdownInlineForTab(text,tab)});activeReadingTab=tab;
+}
+function updatePreview(tab) { clearTimeout(previewTimer); previewTimer = setTimeout(() => {
+  const parent=$('#markdownPreview');if(!parent || state.activeKey!==tab.key)return;
+  if(tab.readingModel?.source!==tab.draft)tab.readingModel=window.YingXuPreview.createDocument(tab.draft);
+  if(tab.readingModel.pages.length>1)mountReading(tab,parent);
+  else {tab.previewReader?.destroy();delete tab.previewReader;parent.innerHTML=markdown(tab.draft,tab);}
+},120); }
 function inlineMarkdown(text,imageResolver = () => null,linkResolver = () => null) {
   return window.YingXuPreview.inline(text,imageResolver,linkResolver);
 }
 function markdown(raw,tab) {
-  return window.YingXuPreview.render(raw,text => inlineMarkdown(text,(url,options) => markdownImageURL(tab,url,options),(name,url)=>tab?.source==='file' && window.YingXuDocumentLinks?.relativeLink(url) ? window.YingXuDocumentLinks.renderLink(name,url,tab.id) : null));
+  return window.YingXuPreview.render(raw,text=>markdownInlineForTab(text,tab));
+}
+function markdownInlineForTab(text,tab) {
+  return inlineMarkdown(text,(url,options)=>markdownImageURL(tab,url,options),(name,url)=>tab?.source==='file' && window.YingXuDocumentLinks?.relativeLink(url) ? window.YingXuDocumentLinks.renderLink(name,url,tab.id) : null);
 }
 
 async function saveTab(tab = activeTab()) {
@@ -1515,7 +1624,7 @@ async function saveTab(tab = activeTab()) {
 function renderInspector() {
   renderInspectorContent();
   const tab=activeTab();
-  if(tab?.item?.kind==='video' && !tab.loading && !tab.error && workspaceVideoReview?.tabKey===tab.key)workspaceVideoReview.attachInspector($('#inspector'));
+  if(tab?.item?.kind==='video'&&!tab.loading&&!tab.error&&workspaceVideoReview?.tabKey===tab.key)workspaceVideoReview.attachInspector($('#inspector'));
 }
 function renderInspectorContent() {
   const tab = activeTab(); const root = $('#inspector');
@@ -1568,6 +1677,7 @@ async function saveProperties(tab = activeTab()) {
   } catch(error) { tab.propertiesSaving = false; if (activeTab() === tab && $('#propertiesForm')) $('.properties-save',$('#propertiesForm')).disabled = false; persistDrafts(true); report(error); return false; }
 }
 async function guardProperties(tab = activeTab()) {
+  if(state.section==='production'&&productionUI&&!await productionUI.beforeLeave())return false;
   if (!markdownInputReady(tab)) return false;
   if (state.restoringDrafts) return true;
   if (!tab?.propertiesDirty) return true;
@@ -1579,8 +1689,8 @@ async function guardProperties(tab = activeTab()) {
 async function saveCurrent() {
   const tab = activeTab(); if (!tab) return;
   if (tab.dirty && !await saveTab(tab)) return;
+  if (tab.videoReviewDirty && (typeof tab.saveVideoReview !== 'function' || !await tab.saveVideoReview())) return;
   if (tab.propertiesDirty) await saveProperties(tab);
-  if (tab.videoReviewDirty) await tab.saveVideoReview?.();
 }
 
 function showDialog({title,subtitle='',body='',submit='确定',wide=false,onSubmit,actions}) {
@@ -1610,25 +1720,19 @@ function choose(title,subtitle,choices) {
   });
 }
 async function newProjectDialog() {
-  if (!await guardProperties()) return;
+  if(entityCreationBusy || Date.now()-entityCreationTimes.project<600)return false;
+  entityCreationBusy=true;
   const folder = sidebarProjectFolder(), folderId = folder === '*' || folder === '' ? null : folder;
-  const folderName = folderId ? state.projectLibrary?.folders?.find(value => String(value.id) === folderId)?.name || '当前分类' : '未分类';
-  let createdProject = null;
-  showDialog({title:'建立一个创作项目',subtitle:`创建到项目分类「${folderName}」。映序会为剧本、分镜与素材建立本地目录。`,submit:'创建项目',body:'<div class="field"><label for="projectName">项目名称</label><input id="projectName" name="name" placeholder="例如：雨巷来信 · 第一季" maxlength="80" required autofocus></div><div class="field"><label for="projectDescription">一句话介绍这个故事</label><textarea id="projectDescription" name="description" placeholder="创作主题、风格，或这个项目想要表达的内容…" maxlength="2000"></textarea></div><p class="dialog-hint">项目文件保存在本机。创建后可以直接编写文档，也可以引用已有素材目录。</p>',onSubmit:async form => {
-    if (!createdProject) {
-      const data = new FormData(form);
-      createdProject = await api('/api/projects',{method:'POST',body:{name:String(data.get('name')).trim(),description:String(data.get('description')).trim(),folder_id:folderId}});
-      $('#projectName').value = createdProject.name; $('#projectName').readOnly = true;
-      $('#projectDescription').value = createdProject.description || ''; $('#projectDescription').readOnly = true;
-    }
-    try {
-      await refreshProjects(); state.projectId = createdProject.id; state.section = 'assets'; state.category = 'all'; state.offset = 0;
-      await selectProject(createdProject.id); toast('项目已建立，可以开始写下第一幕。');
-    } catch(error) {
-      const submit = $('#dialogActions button[type="submit"]'); if (submit) submit.textContent = '重试显示项目';
-      throw new Error(`项目已创建，但暂时无法显示。请重试显示项目。${error.message || ''}`);
-    }
-  }});
+  try{
+    if(!await guardProperties())return false;
+    entityCreationTimes.project=Date.now();
+    pendingCreatedProject ||= await api('/api/projects',{method:'POST',body:{folder_id:folderId}});
+    const project=pendingCreatedProject;
+    await refreshProjects();state.projectId=project.id;state.section='assets';state.category='all';state.folderId=null;state.offset=0;state.activeKey=null;state.selectedIds.clear();
+    await selectProject(project.id);renderWorkspace();configureSection();pendingCreatedProject=null;
+    toast('未命名项目已打开。可在项目库重命名，原作品继续保留。');return true;
+  }catch(error){report(new Error(pendingCreatedProject?`项目已创建，显示未完成；再次点击新建只会重试打开这个项目。${error.message||''}`:`${error.message||'创建未完成。'} 如连接中断，请先在项目库核对，再重新创建。`));return false;}
+  finally{entityCreationBusy=false;}
 }
 async function newItemDialog(category,options = {}) {
   if (!await guardProperties()) return;
@@ -1702,7 +1806,9 @@ function renameDialog({titleOnly = false} = {}) {
   const tab = activeTab(); if (!tab || tab.source !== 'file' || tab.loading || tab.saving || tab.propertiesSaving || !markdownInputReady(tab)) return;
   if (titleOnly && !tab.content?.editable) return;
   const parts = filenameParts(tab);
-  showDialog({title:titleOnly ? '修改标题' : '重命名文件',subtitle:'修改后同步更新文件名称，正文保持不变。',submit:'保存名称',body:`<div class="field"><label for="diskFilename">${titleOnly ? '标题' : '文件名称'}</label><input id="diskFilename" name="name" value="${escapeHtml(parts.title)}" required maxlength="${100-parts.extension.length}"><p class="field-hint">只需填写名称，文件后缀自动保留。同名文件不会被覆盖；外部软件引用的旧路径需要同步更新。</p></div>`,onSubmit:async form => renameTabFile(tab,String(new FormData(form).get('name')))});
+  let composing=false;
+  const dialog=showDialog({title:titleOnly ? '修改标题' : '重命名文件',subtitle:'修改后同步更新文件名称，正文保持不变。',submit:'保存名称',body:`<div class="field"><label for="diskFilename">${titleOnly ? '标题' : '文件名称'}</label><input id="diskFilename" name="name" value="${escapeHtml(parts.title)}" required maxlength="${100-parts.extension.length}"><p class="field-hint">只需填写名称，文件后缀自动保留。同名文件不会被覆盖；外部软件引用的旧路径需要同步更新。</p></div>`,onSubmit:async form=>{if(composing){toast('请先确认正在输入的名称。','info');return false;}return renameTabFile(tab,String(new FormData(form).get('name')));}});
+  const input=$('#diskFilename',dialog);input?.addEventListener('compositionstart',()=>{composing=true;});input?.addEventListener('compositionend',()=>{composing=false;});
 }
 
 // Source filters read the catalogue; only an explicit scan or registry change scans disk.
@@ -1979,6 +2085,7 @@ function runtimeSummary() { const caps = state.bootstrap?.capabilities || {}; re
 function helpDialog() { showDialog({title:'让每个镜头都有来处',subtitle:'映序把本地创作文件串成项目，你可以从最熟悉的一步开始。',wide:true,body:`${runtimeSummary()}<div class="guide-grid"><div class="guide-item"><strong>${icon('folder')}项目与分类</strong><p>创建项目，再用剧本、分镜、角色、场景、道具等分类整理内容。卡片可拖到左侧分类。</p></div><div class="guide-item"><strong>${icon('script')}像笔记一样写作</strong><p>右键空白处、项目或文件夹可新建笔记。单击打开文件，多标签自由切换；Markdown 支持实时预览编辑，Word 可修改正文段落。Ctrl+K 可跨项目查找名称与已索引正文，点击结果直接打开。</p></div><div class="guide-item"><strong>${icon('link')}把创作线索连起来</strong><p>在右侧信息面板把角色、场景、白模视频、生成版本关联到具体分镜，并记录状态与提示词。</p></div><div class="guide-item"><strong>${icon('upload')}导入与拖放</strong><p>导入默认复制到项目分类，也可选择仅引用原位置；把文件拖进页面会保存项目副本。桌面版直接拖动图片或卡片即可拖到其他软件。先点第一项，按住 Shift 点最后一项可连续多选并一起拖动。</p></div><div class="guide-item"><strong>${icon('skills')}集中管理 SKILL</strong><p>阅读已有 SKILL，创建自己的创作规范。右键 SKILL 可打开其所在位置；绑定到项目后，交接文件会记录相关能力与位置。</p></div><div class="guide-item"><strong>${icon('context')}把进度交给 AI</strong><p>在 AI 协作中刷新项目进度，将本地交接文件路径发给 Codex，继续处理已有项目。</p></div></div><div class="shortcut-list"><span>当前页面搜索<kbd>Ctrl F</kbd></span><span>全局搜索<kbd>Ctrl K</kbd></span><span>保存<kbd>Ctrl S</kbd></span><span>帮助<kbd>?</kbd></span></div>`,actions:'<button class="button button-primary" type="button" data-dialog-cancel>开始创作</button>'}); }
 
 async function handleAction(action,target) {
+  if(action==='quick-video')return openQuickVideo();
   if(['check-update','open-update','download-update','install-update','refresh-update','preview-update-cache','clean-update-cache'].includes(action))return updateSettingsAction(action,target);
   if(action==='find-document')return openDocumentSearch();
   if(action==='maintenance-preview' || action==='maintenance-cleanup')return maintenanceAction(action==='maintenance-cleanup');
@@ -2052,7 +2159,7 @@ function wireEvents() {
   $('#selectPageButton').addEventListener('click',() => { if (state.loadingItems) return; const ids = selectableResourceIds(); state.selectedIds = state.selectedIds.size === ids.length ? new Set() : new Set(ids); updateSelection(); });
   $('#folderScope').addEventListener('change',event => { state.folderScope = event.target.value; state.offset = 0; state.selectedIds.clear(); loadItems(); });
   $$('.view-switch button').forEach(button => { button.innerHTML = icon(button.dataset.view); button.addEventListener('click',() => { state.view = button.dataset.view; storage.set('yingxu:view',state.view); configureSection(); renderItems(); }); });
-  $('#statusFilter').insertAdjacentHTML('beforeend',optionHtml(statuses,'')); $('#addProject').addEventListener('click',newProjectDialog); $('#newItemButton').addEventListener('click',() => newItemDialog()); $('#importButton').addEventListener('click',importDialog); $('#advancedSearch').addEventListener('click',advancedSearchDialog); $('#helpButton').addEventListener('click',helpDialog);
+  $('#statusFilter').insertAdjacentHTML('beforeend',optionHtml(statuses,'')); $('#addProject').addEventListener('click',newProjectDialog); $('#newCanvasButton')?.addEventListener('click',()=>newCanvasDialog()); $('#newItemButton').addEventListener('click',() => newItemDialog()); $('#importButton').addEventListener('click',importDialog); $('#advancedSearch').addEventListener('click',advancedSearchDialog); $('#helpButton').addEventListener('click',helpDialog);
   $('#closeDialog').addEventListener('click',() => { if (!state.modalBusy) $('#appDialog').close(); }); $('#appDialog').addEventListener('cancel',event => { if (state.modalBusy) event.preventDefault(); });
   const searchInput = $('#searchInput');
   const searchFromTop = () => {
@@ -2088,6 +2195,8 @@ function wireEvents() {
     const command = event.target.closest('[data-menu-command]'); if (command && state.menu) { const context = {...state.menu}; hideMenu(); runMenu(command.dataset.menuCommand,context).catch(report); return; }
     const deleteEntry = event.target.closest('[data-delete-trash-id]'); if (deleteEntry) { deleteTrash(deleteEntry.dataset.deleteTrashId,deleteEntry.dataset.deleteTrashKind); return; }
     const restore = event.target.closest('[data-restore-id]'); if (restore) { restoreTrash(restore.dataset.restoreId,restore.dataset.restoreKind,restore); return; }
+    const canvasRename=event.target.closest('[data-canvas-rename]');if(canvasRename){event.stopPropagation();try{await openItem(canvasRename.dataset.canvasRename);if(String(activeTab()?.id)===canvasRename.dataset.canvasRename)renameDialog();}catch(error){report(error);}return;}
+    const canvasTrash=event.target.closest('[data-canvas-trash]');if(canvasTrash){event.stopPropagation();trashItems([canvasTrash.dataset.canvasTrash]).catch(report);return;}
     for (const [attribute,kind] of [['data-project-menu','project'],['data-folder-menu','folder'],['data-item-menu','item'],['data-skill-menu','skill']]) { const anchor = event.target.closest(`[${attribute}]`); if (anchor) { event.stopPropagation(); showMenu(anchor,kind,anchor.getAttribute(attribute)); return; } }
     if (!event.target.closest('#resourceMenu')) hideMenu();
     const layout = event.target.closest('[data-workspace-layout]'); if (layout) { setWorkspaceLayout(layout.dataset.workspaceLayout).catch(report); return; }
@@ -2117,7 +2226,6 @@ function wireEvents() {
   document.addEventListener('keydown',event => {
     const tools = $('#workspaceTools'); if (event.key === 'Escape' && tools?.open) { tools.open = false; $('#workspaceToolsSummary')?.focus(); event.preventDefault(); return; }
     if (event.isComposing || activeTab()?.markdownEditor?.isComposing() || activeTab()?.docxEditor?.isComposing()) { if ((event.ctrlKey || event.metaKey) && ['s','f','k'].includes(event.key.toLowerCase())) { event.preventDefault(); markdownInputReady(); } return; }
-    if(event.key==='Escape' && !event.defaultPrevented && !document.fullscreenElement && !$('#appDialog').open && activeTab()?.item?.kind==='video' && activeTab().videoToolsOpen && window.matchMedia('(max-width:1150px)').matches){activeTab().videoToolsOpen=false;applyVideoWorkspaceLayout();$('#videoToolsToggle')?.focus();event.preventDefault();return;}
     if (searchShortcut(event) || globalSearchIsOpen() || groupsIsOpen()) return;
     if (deleteSelectionShortcut(event)) return;
     if ((event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) && !$('#appDialog').open) { const target = contextMenuTarget(event.target); if (target) { event.preventDefault(); showMenu(target.anchor,target.kind,target.id); return; } }
@@ -2129,8 +2237,9 @@ function wireEvents() {
     if ((event.key === 'Enter' || event.key === ' ') && event.target.matches('[role="button"],[role="tab"]')) { event.preventDefault(); event.target.click(); }
   });
   window.addEventListener('resize',hideMenu); $('#resourceViewport').addEventListener('scroll',hideMenu,{passive:true});
-  window.addEventListener('beforeunload',event => { for(const tab of canvasTabs)if(!tab.canvasEditor?.isComposing())flushCanvas(tab);persistDrafts(true); if (state.tabs.some(tab => tab.dirty || tab.propertiesDirty || tab.videoReviewDirty || tab.videoReviewSaving || tab.markdownEditor?.isComposing() || tab.docxEditor?.isComposing() || tab.canvasEditor?.isComposing() || tab.textComposing) || documentLinkBusy || skillSourceState.busy || state.migrationBusy || state.aiCollaborationBusy || state.aiToolCallBusy) { event.preventDefault(); event.returnValue = ''; } });
-  window.addEventListener('pagehide',() => { stopPreviewMedia(); persistDrafts(true); });
+  window.addEventListener('message',handleQuickWindowMessage);
+  window.addEventListener('beforeunload',event => { for(const tab of canvasTabs)if(!tab.canvasEditor?.isComposing())flushCanvas(tab);persistDrafts(true); if (productionUI?.isBusy() || productionUI?.hasDraft() || state.tabs.some(tab => tab.dirty || tab.propertiesDirty || tab.videoReviewDirty || tab.videoReviewSaving || tab.markdownEditor?.isComposing() || tab.docxEditor?.isComposing() || tab.canvasEditor?.isComposing() || tab.textComposing) || documentLinkBusy || skillSourceState.busy || state.migrationBusy || state.aiCollaborationBusy || state.aiToolCallBusy) { event.preventDefault(); event.returnValue = ''; } });
+  window.addEventListener('pagehide',() => { productionUI?.dispose();stopPreviewMedia(); persistDrafts(true); });
   document.addEventListener('visibilitychange',() => { if (document.hidden) stopPreviewMedia(false,true); else syncProjectFiles().catch(report); });
   window.addEventListener('focus',() => syncProjectFiles().catch(report));
   const divider = $('#editorDivider'); let resizing = false;
@@ -2936,7 +3045,7 @@ async function settingsDialog() {
   const toggle = (key,title,description) => `<label class="setting-row"><span><strong>${title}</strong><small>${description}</small></span><input type="checkbox" name="${key}" ${settings[key] ? 'checked' : ''}></label>`;
   const mac = Boolean(window.yingxuMac);
   const desktop = !mac && Boolean(window.chrome?.webview?.postMessage);
-  showDialog({title:'设置',subtitle:'按自己的习惯使用映序。设置保存在本机，重开后仍有效。',wide:true,submit:'保存设置',body:`<div class="settings-section"><h3>关于映序</h3><p id="applicationVersion">版本 ${escapeHtml(state.bootstrap?.version || '未知')}${state.bootstrap?.build_revision ? ' · ' + escapeHtml(state.bootstrap.build_revision) : ''} · ${mac ? 'macOS 试用版 0.4.37-mac.1' : 'Windows 版'}</p><p class="field-hint">界面版本 0.4.37 · ${escapeHtml(state.bootstrap?.version === '0.4.37' ? '界面与后台版本一致' : '后台版本与界面不同，请完整退出后重新打开')}</p>${updateSettingsHtml()}</div>${state.bootstrap?.capabilities?.project_storage ? projectStorageSettingsHtml() : ''}${state.bootstrap?.capabilities?.maintenance ? maintenanceSettingsHtml() : ''}<div class="settings-section"><h3>删除与恢复</h3>${toggle('confirm_delete','移入映序回收站前确认','项目、文件、文件夹和 SKILL 的删除提示。')}${toggle('confirm_trash_delete','清理回收站前确认',`关闭后点击删除会直接移入 ${systemTrashName()}；遇到无法处理的条目仍会说明原因。`)}</div><div class="settings-section"><h3>窗口与播放</h3>${mac ? '<p class="field-hint">关闭窗口会检查未保存文稿并退出映序。</p>' : toggle('close_to_tray','关闭窗口时保留在托盘','双击任务栏右下角的映序图标重新打开；右键菜单可退出。')}${toggle('autoplay_media','打开音视频时自动播放','默认关闭；部分媒体仍可能需要点击播放。')}</div><div class="settings-section"><h3>外观</h3><div class="field"><label for="settingAppearance">界面配色</label><select id="settingAppearance" name="appearance_theme">${optionHtml([{key:'swiss',label:'黑白（默认）'},{key:'graphite',label:'石墨银灰'},{key:'paper',label:'暖纸书卷'},{key:'pine',label:'雾白松绿'},{key:'ocean',label:'雾蓝海盐'},{key:'plum',label:'浅灰梅紫'}],settings.appearance_theme || 'swiss')}</select><p class="field-hint">使用系统已有字体。工具区与正文分别排版，文稿原有内容和格式保持不变。</p></div></div><div class="settings-section"><h3>工作台</h3><div class="field"><label for="settingWorkspaceLayout">映序模式</label><select id="settingWorkspaceLayout" name="workspace_layout">${optionHtml([{key:'focus',label:'聚焦工作台（随页面切换导航）'},{key:'classic',label:'原工作台（固定创作资源导航）'}],settings.workspace_layout || 'focus')}</select><p class="field-hint">右上角工作空间菜单也可切换；已打开的文稿和草稿保持。</p></div><div class="fields-two"><div class="field"><label for="settingView">启动时的视图</label><select id="settingView" name="default_view">${optionHtml([{key:'grid',label:'画廊'},{key:'list',label:'列表'},{key:'board',label:'分镜看板'}],settings.default_view)}</select></div><div class="field"><label for="settingSort">启动时的排序</label><select id="settingSort" name="default_sort">${optionHtml([{key:'updated',label:'最近更新'},{key:'name',label:'文件名称'},{key:'order',label:'分镜顺序'}],settings.default_sort)}</select></div></div><p class="field-hint">${mac ? '⌘' : 'Ctrl+'}F：在文档中查找正文，在资源区查找当前范围。${mac ? '⌘' : 'Ctrl+'}K：全局搜索。${mac ? '⌘' : 'Ctrl+'}S：保存。</p></div>${mac ? '<p class="field-hint">截图、菜单栏常驻和系统打开方式关联暂未提供；可使用左侧“打开本地文件”。</p>' : `<div class="settings-section"><h3>截图</h3>${toggle('capture_enabled','后台截图快捷键','映序留在托盘时也可使用；只在按下快捷键时截取鼠标所在屏幕。')}<div class="field"><label for="captureMode">截图方式</label><select id="captureMode" name="capture_mode">${optionHtml([{key:'annotate',label:'标注后确认（默认）'},{key:'quick',label:'快速完成'}],settings.capture_mode || 'annotate')}</select><p class="field-hint">标注模式在选区后停留，可使用画笔、箭头、矩形和撤销，确认才复制与保存；快速模式在框选松开后立即完成。Esc 取消。</p></div><div class="field"><label for="captureHotkeyButton">截图快捷键</label><input type="hidden" id="captureHotkey" name="capture_hotkey" value="${escapeHtml(settings.capture_hotkey || defaultSettings.capture_hotkey)}"><button type="button" id="captureHotkeyButton" class="button button-secondary hotkey-recorder" aria-pressed="false" aria-describedby="captureHotkeyStatus captureHotkeyHint">${escapeHtml((settings.capture_hotkey || defaultSettings.capture_hotkey).replace(/\+/g," + "))}</button><p id="captureHotkeyStatus" class="field-hint hotkey-status" role="status" aria-live="polite">点击上方按钮，再按新的快捷键组合。</p><p id="captureHotkeyHint" class="field-hint">点击录入，Esc 取消；修改后请点击“保存设置”。默认 Ctrl+Alt+Shift+S。使用至少两个 Ctrl/Alt/Shift，加大写字母、数字或 F1–F24（F12 除外）；占用时会提示。截图保存到项目“记录”分类，并插入当前可编辑 Markdown 草稿；同时复制图片到剪贴板。</p></div></div><div class="settings-section"><h3>Windows 打开方式</h3><p class="field-hint">把映序添加到文件的“打开方式”候选。支持文稿原路径编辑保存，图片、音频与视频按类型预览。</p><div class="settings-buttons"><button type="button" class="button button-secondary" data-action="register-open-with" ${desktop ? '' : 'disabled'}>添加映序到打开方式</button><button type="button" class="button button-ghost" data-action="unregister-open-with" ${desktop ? '' : 'disabled'}>移除候选</button></div>${desktop ? '' : '<p class="field-hint">此项及托盘功能请在映序桌面窗口中使用。</p>'}</div>`}`,onSubmit:async form => {
+  showDialog({title:'设置',subtitle:'按自己的习惯使用映序。设置保存在本机，重开后仍有效。',wide:true,submit:'保存设置',body:`<div class="settings-section"><h3>关于映序</h3><p id="applicationVersion">版本 ${escapeHtml(state.bootstrap?.version || '未知')}${state.bootstrap?.build_revision ? ' · ' + escapeHtml(state.bootstrap.build_revision) : ''} · ${mac ? 'macOS 试用版 0.4.43-mac.1' : 'Windows 版'}</p><p class="field-hint">界面版本 0.4.44 · ${escapeHtml(state.bootstrap?.version === '0.4.44' ? '界面与后台版本一致' : '后台版本与界面不同，请完整退出后重新打开')}</p>${updateSettingsHtml()}</div>${state.bootstrap?.capabilities?.project_storage ? projectStorageSettingsHtml() : ''}${state.bootstrap?.capabilities?.maintenance ? maintenanceSettingsHtml() : ''}<div class="settings-section"><h3>删除与恢复</h3>${toggle('confirm_delete','移入映序回收站前确认','项目、文件、文件夹和 SKILL 的删除提示。')}${toggle('confirm_trash_delete','清理回收站前确认',`关闭后点击删除会直接移入 ${systemTrashName()}；遇到无法处理的条目仍会说明原因。`)}</div><div class="settings-section"><h3>窗口与播放</h3>${mac ? '<p class="field-hint">关闭窗口会检查未保存文稿并退出映序。</p>' : toggle('close_to_tray','关闭窗口时保留在托盘','双击任务栏右下角的映序图标重新打开；右键菜单可退出。')}${toggle('autoplay_media','打开音视频时自动播放','默认关闭；部分媒体仍可能需要点击播放。')}</div><div class="settings-section"><h3>外观</h3><div class="field"><label for="settingAppearance">界面配色</label><select id="settingAppearance" name="appearance_theme">${optionHtml([{key:'swiss',label:'黑白（默认）'},{key:'graphite',label:'石墨银灰'},{key:'paper',label:'暖纸书卷'},{key:'pine',label:'雾白松绿'},{key:'ocean',label:'雾蓝海盐'},{key:'plum',label:'浅灰梅紫'}],settings.appearance_theme || 'swiss')}</select><p class="field-hint">使用系统已有字体。工具区与正文分别排版，文稿原有内容和格式保持不变。</p></div></div><div class="settings-section"><h3>工作台</h3><div class="field"><label for="settingWorkspaceLayout">映序模式</label><select id="settingWorkspaceLayout" name="workspace_layout">${optionHtml([{key:'focus',label:'聚焦工作台（随页面切换导航）'},{key:'classic',label:'原工作台（固定创作资源导航）'}],settings.workspace_layout || 'focus')}</select><p class="field-hint">右上角工作空间菜单也可切换；已打开的文稿和草稿保持。</p></div><div class="fields-two"><div class="field"><label for="settingView">启动时的视图</label><select id="settingView" name="default_view">${optionHtml([{key:'grid',label:'画廊'},{key:'list',label:'列表'},{key:'board',label:'分镜看板'}],settings.default_view)}</select></div><div class="field"><label for="settingSort">启动时的排序</label><select id="settingSort" name="default_sort">${optionHtml([{key:'updated',label:'最近更新'},{key:'name',label:'文件名称'},{key:'order',label:'分镜顺序'}],settings.default_sort)}</select></div></div><p class="field-hint">${mac ? '⌘' : 'Ctrl+'}F：在文档中查找正文，在资源区查找当前范围。${mac ? '⌘' : 'Ctrl+'}K：全局搜索。${mac ? '⌘' : 'Ctrl+'}S：保存。</p></div>${mac ? '<p class="field-hint">截图、菜单栏常驻和系统打开方式关联暂未提供；可使用左侧“打开本地文件”。</p>' : `<div class="settings-section"><h3>截图</h3>${toggle('capture_enabled','后台截图快捷键','映序留在托盘时也可使用；只在按下快捷键时截取鼠标所在屏幕。')}<div class="field"><label for="captureMode">截图方式</label><select id="captureMode" name="capture_mode">${optionHtml([{key:'annotate',label:'标注后确认（默认）'},{key:'quick',label:'快速完成'}],settings.capture_mode || 'annotate')}</select><p class="field-hint">标注模式在选区后停留，可使用画笔、箭头、矩形和撤销，确认才复制与保存；快速模式在框选松开后立即完成。Esc 取消。</p></div><div class="field"><label for="captureHotkeyButton">截图快捷键</label><input type="hidden" id="captureHotkey" name="capture_hotkey" value="${escapeHtml(settings.capture_hotkey || defaultSettings.capture_hotkey)}"><button type="button" id="captureHotkeyButton" class="button button-secondary hotkey-recorder" aria-pressed="false" aria-describedby="captureHotkeyStatus captureHotkeyHint">${escapeHtml((settings.capture_hotkey || defaultSettings.capture_hotkey).replace(/\+/g," + "))}</button><p id="captureHotkeyStatus" class="field-hint hotkey-status" role="status" aria-live="polite">点击上方按钮，再按新的快捷键组合。</p><p id="captureHotkeyHint" class="field-hint">点击录入，Esc 取消；修改后请点击“保存设置”。默认 Ctrl+Alt+Shift+S。使用至少两个 Ctrl/Alt/Shift，加大写字母、数字或 F1–F24（F12 除外）；占用时会提示。截图保存到项目“记录”分类，并插入当前可编辑 Markdown 草稿；同时复制图片到剪贴板。</p></div></div><div class="settings-section"><h3>Windows 打开方式</h3><p class="field-hint">把映序添加到文件的“打开方式”候选。支持文稿原路径编辑保存，图片、音频与视频按类型预览。</p><div class="settings-buttons"><button type="button" class="button button-secondary" data-action="register-open-with" ${desktop ? '' : 'disabled'}>添加映序到打开方式</button><button type="button" class="button button-ghost" data-action="unregister-open-with" ${desktop ? '' : 'disabled'}>移除候选</button></div>${desktop ? '' : '<p class="field-hint">此项及托盘功能请在映序桌面窗口中使用。</p>'}</div>`}`,onSubmit:async form => {
     if (captureHotkeyUI?.isRecording()) throw new Error('请先完成快捷键录入，或按 Esc 取消录入。');
     const values = new FormData(form); const patch = {};
     for (const key of (mac ? ['confirm_delete','confirm_trash_delete','autoplay_media'] : ['confirm_delete','confirm_trash_delete','close_to_tray','autoplay_media','capture_enabled'])) patch[key] = values.has(key);
@@ -2975,14 +3084,18 @@ async function openExternal(id, {workspace = false} = {}) {
   if (state.activeKey === key) renderWorkspace(); else renderTabs();
 }
 async function handleDesktopMessage(data) {
+  if(data?.action==='quick-video-request'){nativeQuickRequest(data);return;}
+  if(data?.action==='quick-video-result'){nativeQuickResult(data);return;}
+  if(data?.action==='quick-video-return'){await restoreQuickVideoToWorkspace(data.source,data.id,data.playback);return;}
   if (data?.action === 'capture-hotkey-status') { captureHotkeyUI?.handle(data); return; }
-  if (data?.action === 'pause-media') { stopPreviewMedia(false,true); return; }
+  if (data?.action === 'pause-media') { productionUI?.currentVideo?.()?.player.pause();stopPreviewMedia(false,true); return; }
   if (['capture-context-request','capture-result'].includes(data?.action)) { await captureController()?.handle(data); return; }
   if (data?.action === 'open-settings') return settingsDialog();
   if (data?.action === 'desktop-notice') return toast(String(data.message || '操作已完成。'),data.error ? 'error' : 'info',6500);
   if (data?.action === 'external-open') return queueExternalFiles(Array.isArray(data.entries) ? data.entries : [],data.workspace===true,data.playback);
   if (data?.action === 'prepare-exit') {
     let allow = false;
+    if(productionUI&&!await productionUI.beforeLeave()){window.chrome?.webview?.postMessage({action:'exit-response',requestId:data.requestId,allow:false});return;}
     try { if (!$('#appDialog').open && !globalSearchIsOpen() && !groupsIsOpen() && !captureUI?.isBusy() && !documentLinkBusy && !state.aiCollaborationBusy && !state.aiToolCallBusy && !state.globalOpening && !state.modalBusy && !state.trashBusy && !state.moveBusy && !state.uploading && !state.exitBusy && !skillSourceState.busy) { state.exitBusy = true; if(state.bootstrap?.capabilities?.ai_tool_calls){const calls=await api('/api/ai-calls/status');if(typeof calls?.local_busy!=='boolean' || !Number.isInteger(calls.local_queued) || calls.local_queued<0){toast('暂时无法核对工具请求，请稍后重试退出。','info');return;}if(calls.local_busy || calls.local_queued){toast('工具请求仍在提交或核对，请稍后退出。','info');return;}} allow = await prepareTabs([...state.tabs],{exiting:true}); allow = allow && !state.tabs.some(tab => !markdownInputReady(tab) || tab.dirty || tab.propertiesDirty || tab.saving || tab.propertiesSaving || tab.videoReviewDirty || tab.videoReviewSaving); persistDrafts(true); } }
     catch(error) { report(error); }
     finally { state.exitBusy = false; window.chrome?.webview?.postMessage({action:'exit-response',requestId:data.requestId,allow}); }

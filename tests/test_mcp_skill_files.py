@@ -17,7 +17,9 @@ from yingxu.store import Store, UserError
 
 class SkillFileTests(unittest.TestCase):
     def setUp(self):
-        evidence = Path(__file__).resolve().parents[1] / 'test-evidence' / 'mcp-skill-files'
+        # Keep synthetic frozen-package paths below the Windows MAX_PATH limit
+        # even when the checkout itself is nested under a long output folder.
+        evidence = Path(__file__).resolve().parents[1] / 'test-evidence' / 'mcp'
         evidence.mkdir(parents=True, exist_ok=True)
         self.root = Path(tempfile.mkdtemp(prefix='fixture-', dir=evidence)).resolve()
         self.home = self.root / 'home'

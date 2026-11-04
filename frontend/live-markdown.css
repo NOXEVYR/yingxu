@@ -4,6 +4,7 @@
 .yx-markdown-editor .cm-line{padding:0 3px}
 .yx-markdown-editor.cm-focused{outline:none}
 .yx-markdown-editor .cm-cursor,.yx-markdown-editor .cm-dropCursor{border-left-color:var(--accent,var(--accent))}
+/* CodeMirror paints selections below content. Opaque decoration fills hide them. */
 .yx-markdown-editor .cm-activeLine{background:var(--active-line)}
 .yx-markdown-editor.cm-focused .cm-selectionBackground,.yx-markdown-editor .cm-selectionBackground{background:var(--selection)}
 .yx-markdown-editor .yx-md-heading{font-weight:650;line-height:1.55;letter-spacing:.01em;padding-top:12px;padding-bottom:5px}
@@ -15,9 +16,9 @@
 .yx-markdown-editor .yx-md-strong{font-weight:700}
 .yx-markdown-editor .yx-md-emphasis{font-style:italic}
 .yx-markdown-editor .yx-md-strike{text-decoration:line-through;color:var(--muted,var(--muted))}
-.yx-markdown-editor .yx-md-code{font-family:Consolas,"Cascadia Code",monospace;font-size:.94em;background:var(--panel-2);border-radius:4px;padding:1px 3px;color:var(--accent)}
+.yx-markdown-editor .yx-md-code{font-family:Consolas,"Cascadia Code",monospace;font-size:.94em;background:var(--editor-mark-background);border-radius:4px;padding:1px 3px;color:var(--accent)}
 .yx-markdown-editor .yx-md-source-mark{color:var(--muted);font-weight:400;text-decoration:none}
-.yx-markdown-editor .yx-md-quote-line{border-left:3px solid var(--line-strong);padding-left:12px;background:var(--panel);color:var(--muted)}
+.yx-markdown-editor .yx-md-quote-line{border-left:3px solid var(--line-strong);padding-left:12px;background:var(--editor-mark-background);color:var(--muted)}
 .yx-markdown-editor .yx-md-list-line{padding-top:1px;padding-bottom:1px}
 .yx-markdown-editor .yx-md-symbol{display:inline-block;min-width:1.1em;white-space:pre;color:var(--accent,var(--accent));font-style:normal;font-weight:500;text-align:left}
 .yx-markdown-editor .yx-md-bullet{padding-left:2px}.yx-markdown-editor .yx-md-task{font-size:1.14em;line-height:1;vertical-align:baseline}

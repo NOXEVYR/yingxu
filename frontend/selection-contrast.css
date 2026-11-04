@@ -1,0 +1,12 @@
+/* Native-size SVG stays sharp under browser/monitor scaling. Hotspot is the
+   central pixel, not the top-left of its 31px transparent footprint. */
+:root{--yx-selection-cursor:url('/selection-crosshair.svg') 15 15,crosshair}
+.resource-viewport.yx-marquee-active,.resource-viewport.yx-marquee-active *,
+.xmind-stage.selecting,.xmind-stage.selecting *{
+  cursor:var(--yx-selection-cursor)!important;
+}
+/* Excalidraw owns tool state via the interactive canvas's inline cursor.
+   Only replace its exact crosshair state; keep grab/text/resize/eraser intact. */
+.excalidraw .excalidraw__canvas[style*="cursor: crosshair"]{
+  cursor:var(--yx-selection-cursor)!important;
+}

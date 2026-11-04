@@ -31,10 +31,11 @@ function contrast(a,b){
   return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);
 }
 
-test('marquee border and translucent fill use all six live palette tokens',()=>{
+test('marquee has a two-tone edge while translucent fill follows all six palettes',()=>{
   const box=marquee.match(/\.yx-marquee-box\s*\{([^}]+)\}/)?.[1];
   assert.ok(box);
-  assert.match(box,/border\s*:\s*1px solid var\(--accent\)/);
+  assert.match(box,/border\s*:\s*1px solid #000/);
+  assert.match(box,/box-shadow\s*:\s*inset 0 0 0 1px #fff/);
   const background=box.match(/background\s*:\s*var\(--marquee-fill\s*,\s*(rgba\([^)]*\))\)/);
   assert.ok(background,'marquee fill needs a neutral fallback and live palette token');
   assert.match(box,/pointer-events\s*:\s*none/);
@@ -59,7 +60,7 @@ test('translucent marquee leaves resource text readable and its edge visible in 
     const overlay=hex=>rgb(hex).map((value,i)=>value*(1-tint.alpha)+tint.channels[i]*tint.alpha);
     const measured=[];
     for(const surface of ['bg','panel','panel-2','panel-3','panel-hover','accent-dim','accent-soft']){
-      assert.ok(contrast(rgb(tokens.accent),overlay(tokens[surface]))>=3,key+': marquee edge must remain visible');
+      assert.ok(Math.max(contrast([0,0,0],overlay(tokens[surface])),contrast([255,255,255],overlay(tokens[surface])))>=3,key+': at least one edge must remain visible');
       for(const foreground of ['text','muted','subtle','accent']){
         const ratio=contrast(overlay(tokens[foreground]),overlay(tokens[surface]));
         assert.ok(ratio>=4.5,`${key}: ${foreground}/${surface} under marquee = ${ratio.toFixed(3)}:1`);

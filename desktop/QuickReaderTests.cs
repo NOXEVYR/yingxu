@@ -34,6 +34,170 @@ namespace YingXu.Desktop
             if(!work.IsCompleted)throw new TimeoutException("Reader integration timed out");
             work.GetAwaiter().GetResult();
         }
+        private static string Script(WebView2 web,string code)
+        {
+            var task=web.CoreWebView2.ExecuteScriptAsync(code);Pump(task);return task.Result;
+        }
+        private static void WriteXMindFixture(string path,string member,string content)
+        {
+            using(var output=File.Create(path))
+            using(var archive=new System.IO.Compression.ZipArchive(output,System.IO.Compression.ZipArchiveMode.Create))
+            using(var entry=archive.CreateEntry(member).Open())
+            using(var writer=new StreamWriter(entry,new UTF8Encoding(false)))writer.Write(content);
+        }
+        private static void CloseReaderFixture(QuickReaderWindow window,WebView2 web)
+        {
+            TaskCompletionSource<bool> exited=null;
+            if(web.CoreWebView2!=null) {
+                exited=new TaskCompletionSource<bool>();
+                web.CoreWebView2.Environment.BrowserProcessExited+=(sender,args)=>exited.TrySetResult(true);
+            }
+            window.Close();Application.DoEvents();
+            if(exited!=null)Pump(exited.Task);
+        }
+        private static void NativeXMindWindowTests(string temporary)
+        {
+            string file=Path.Combine(temporary,"合成 明暗节点.xmind");
+            string modern="[{\"id\":\"sheet-a\",\"title\":\"明暗节点\",\"rootTopic\":{\"id\":\"root-a\",\"title\":\"合成 XMind 可读性\",\"style\":{\"properties\":{\"svg:fill\":\"#101010\",\"fo:color\":\"#202020\"}},\"children\":{\"attached\":[{\"id\":\"light-node\",\"title\":\"浅色节点\",\"style\":{\"properties\":{\"svg:fill\":\"#ffffff\",\"fo:color\":\"#eeeeee\"}}},{\"id\":\"dark-node\",\"title\":\"深色节点\",\"style\":{\"properties\":{\"svg:fill\":\"#191919\",\"fo:color\":\"#151515\"}}}]}}},{\"id\":\"sheet-b\",\"title\":\"第二画布\",\"rootTopic\":{\"id\":\"second-root\",\"title\":\"第二画布正文\"}}]";
+            WriteXMindFixture(file,"content.json",modern);
+            byte[] before=File.ReadAllBytes(file);
+            bool rejected=false;try { QuickReaderDocument.Read(file); } catch(InvalidDataException) { rejected=true; }
+            Check(rejected,"XMind archive cannot enter the plain-text decoder");
+            File.SetAttributes(file,File.GetAttributes(file)|FileAttributes.ReadOnly);
+            try {
+                for(int attempt=0;attempt<2;attempt++) {
+                    string[] handed=null;
+                    using(var window=new QuickReaderWindow(file,paths=>handed=paths,initialize:false)) {
+                        window.Show();Application.DoEvents();
+                        SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
+                        Pump(window.InitializeAsync());
+                        var web=(WebView2)Field(window,"web");
+                        Check(web.CoreWebView2!=null,"XMind initializes a native reader browser on open "+attempt);
+                        DateTime until=DateTime.UtcNow.AddSeconds(15);
+                        while(DateTime.UtcNow<until) {
+                            Application.DoEvents();Thread.Sleep(20);
+                            if(Script(web,"!!window.YingXuQuickXmind&&window.YingXuQuickXmind.summary().ready")=="true")break;
+                        }
+                        Check(Script(web,"!!window.YingXuQuickXmind&&window.YingXuQuickXmind.summary().ready")=="true","native XMind viewer reaches ready on open "+attempt);
+                        Check(Script(web,"window.YingXuQuickXmind.summary().sheetCount===2&&document.querySelectorAll('button.topic').length===3")=="true","native XMind renders the first sheet as real topic nodes");
+                        Check(!window.Controls.OfType<ToolStrip>().Any() && ((Button)Field(window,"zoom")).Parent==window.StudioButton.Parent,"XMind shares the compact caption without a second native toolbar");
+                        if(attempt==0) {
+                            string contrast="(()=>{const lum=s=>{const a=s.match(/[\\d.]+/g).slice(0,3).map(Number).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});return .2126*a[0]+.7152*a[1]+.0722*a[2]};return [...document.querySelectorAll('button.topic')].every(n=>{const s=getComputedStyle(n),a=lum(s.color),b=lum(s.backgroundColor);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5})})()";
+                            Check(Script(web,contrast)=="true","actual dark and light XMind node styles meet 4.5 contrast");
+                            Check(Script(web,"!document.querySelector('[contenteditable=\"true\"],textarea')")=="true","XMind quick page exposes no editable source controls");
+                            Script(web,"document.querySelector('#sheets').value='1';document.querySelector('#sheets').dispatchEvent(new Event('change'))");
+                            Check(Script(web,"window.YingXuQuickXmind.summary().activeSheet===1&&document.querySelector('button.topic').textContent==='第二画布正文'")=="true","native XMind changes sheets without modifying the archive");
+                            Script(web,"document.querySelector('#query').value='浅色节点';document.querySelector('#query').dispatchEvent(new Event('input'))");
+                            Check(Script(web,"window.YingXuQuickXmind.summary().activeSheet===0&&window.YingXuQuickXmind.summary().matchCount===1&&document.querySelector('.topic.selected').textContent==='浅色节点'")=="true","XMind search finds and reveals a topic on another sheet");
+                            Check(Script(web,"!document.querySelector('#copy').disabled")=="true","selected XMind topic retains the explicit copy action without touching the clipboard");
+                            ((ToolStripMenuItem)Field(window,"larger")).PerformClick();Application.DoEvents();
+                            Check(Math.Abs(web.ZoomFactor-1.1)<.01&&((Button)Field(window,"zoom")).Text=="110%","XMind title percentage controls its real WebView scale");
+                            window.StudioButton.PerformClick();
+                            Check(handed!=null&&handed.Length==1&&handed[0]==file,"XMind handoff keeps the canonical original file path");
+                        }
+                        Check(!File.Exists(Path.Combine(Hub.Data,"server.pid.json"))&&!Directory.Exists(Path.Combine(temporary,"projects")),"XMind quick open does not start or populate the project backend");
+                        CloseReaderFixture(window,web);
+                        Check(window.IsDisposed,"XMind reader closes completely on open "+attempt);
+                        Check(before.SequenceEqual(File.ReadAllBytes(file)),"read-only XMind bytes survive open and close "+attempt);
+                    }
+                }
+            } finally { File.SetAttributes(file,FileAttributes.Normal); }
+            string legacy=Path.Combine(temporary,"合成 旧版结构.xmind");
+            WriteXMindFixture(legacy,"content.xml","<?xml version=\"1.0\" encoding=\"UTF-8\"?><xmap-content xmlns=\"urn:xmind:xmap:xmlns:content:2.0\"><sheet id=\"legacy-sheet\"><title>旧版画布</title><topic id=\"legacy-root\"><title>旧版结构主题</title></topic></sheet></xmap-content>");
+            byte[] legacyBefore=File.ReadAllBytes(legacy);
+            using(var window=new QuickReaderWindow(legacy,paths=>{},initialize:false)) {
+                window.Show();Application.DoEvents();Pump(window.InitializeAsync());
+                var web=(WebView2)Field(window,"web");
+                DateTime until=DateTime.UtcNow.AddSeconds(15);
+                while(DateTime.UtcNow<until) { Application.DoEvents();Thread.Sleep(20);if(Script(web,"!!window.YingXuQuickXmind&&window.YingXuQuickXmind.summary().ready")=="true")break; }
+                Check(Script(web,"document.querySelector('#notice').textContent.includes('旧版 XML')&&document.querySelector('button.topic').textContent==='旧版结构主题'")=="true","native legacy XML reader labels its structure-only rendering");
+                CloseReaderFixture(window,web);
+            }
+            Check(legacyBefore.SequenceEqual(File.ReadAllBytes(legacy)),"legacy XML quick preview preserves original ZIP bytes");
+            string broken=Path.Combine(temporary,"合成 损坏包.xmind");File.WriteAllBytes(broken,new byte[]{80,75,3,4,1,2,3});
+            byte[] brokenBefore=File.ReadAllBytes(broken);
+            using(var window=new QuickReaderWindow(broken,paths=>{},initialize:false)) {
+                window.Show();Application.DoEvents();Pump(window.InitializeAsync());
+                var loading=(Label)Field(window,"loading");
+                var web=(WebView2)Field(window,"web");
+                Check(!window.IsDisposed&&loading.Visible&&loading.Text.StartsWith("无法快速阅览"),"damaged XMind reports a readable error while keeping its window alive");
+                Check(!web.Visible,"damaged XMind removes the native WebView surface instead of hiding the error beneath it");
+                Check(loading.Width>0&&loading.Height>0&&window.GetChildAtPoint(new Point(loading.Left+loading.Width/2,loading.Top+loading.Height/2))==loading,"damaged XMind error label owns the visible content hit area");
+                Check(!((Button)Field(window,"zoom")).Enabled&&window.StudioButton.Enabled,"failed reader disables empty-page zoom but preserves the main-workspace handoff");
+                Check((bool)Field(window,"pageFailed"),"reader error is terminal so a late navigation callback cannot hide it");
+                CloseReaderFixture(window,web);
+            }
+            Check(brokenBefore.SequenceEqual(File.ReadAllBytes(broken)),"damaged XMind bytes remain unchanged");
+        }
+        private static void RejectOpenedPath(string path,string name)
+        {
+            bool rejected=false;
+            try { Hub.ResolveOpenedFilePath(path); }
+            catch(ArgumentException) { rejected=true; }
+            catch(InvalidDataException) { rejected=true; }
+            catch(IOException) { rejected=true; }
+            catch(UnauthorizedAccessException) { rejected=true; }
+            Check(rejected,name);
+        }
+        private static void JunctionPaths(string temporary)
+        {
+            string fixture=Path.Combine(temporary,"junction-fixture");Directory.CreateDirectory(fixture);
+            string target=Path.Combine(fixture,"真实 文稿");Directory.CreateDirectory(target);
+            string alias=Path.Combine(fixture,"别名 资料");
+            string original="# 联接中文标题\r\n\r\n保留 **正文** 与 BOM。\r\n";
+            string file=Path.Combine(target,"中文 笔记.md"),opened=Path.Combine(alias,"中文 笔记.md");
+            File.WriteAllText(file,original,new UTF8Encoding(true));byte[] before=File.ReadAllBytes(file);
+            string command="$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path '"+alias.Replace("'","''")+"' -Target '"+target.Replace("'","''")+"' | Out-Null";
+            var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe"),
+                "-NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(Encoding.Unicode.GetBytes(command))) {
+                UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,RedirectStandardOutput=true,RedirectStandardError=true };
+            try
+            {
+                using(var process=Process.Start(start))
+                {
+                    if(!process.WaitForExit(15000))throw new TimeoutException("Junction fixture creation did not complete");
+                    string errors=process.StandardError.ReadToEnd();
+                    Check(process.ExitCode==0,"temporary directory junction created without elevation: "+errors);
+                }
+                Check((File.GetAttributes(alias)&FileAttributes.ReparsePoint)!=0,"fixture is a real filesystem junction");
+                string canonical=Hub.ResolveOpenedFilePath(file);
+                Check(String.Equals(canonical,Path.GetFullPath(file),StringComparison.OrdinalIgnoreCase),"ordinary shell path remains canonical");
+                Check(String.Equals(Hub.ResolveOpenedFilePath(opened),canonical,StringComparison.OrdinalIgnoreCase),"shell junction path resolves to real file");
+                Check(LaunchOptions.Parse(new[]{"--open",opened},Hub.Root).Paths.Single()==canonical,"explicit shell open canonicalizes junction");
+                Check(LaunchOptions.Parse(new[]{opened},Hub.Root).Paths.Single()==canonical,"positional shell open canonicalizes junction");
+                Check(OpenInbox.Decode(OpenInbox.Encode(new[]{opened})).Single()==canonical,"IPC decode canonicalizes junction path");
+                Check(QuickReaderDocument.Read(opened)==original,"junction reader retains exact Chinese text");
+                bool rejected=false;try { Hub.ValidateNativeFilePath(opened); } catch(InvalidDataException) { rejected=true; }
+            catch(IOException) { rejected=true; }
+                Check(rejected,"registered native path validator still rejects junctions");
+                string[] handed=null;
+                using(var window=new QuickReaderWindow(opened,paths=>handed=paths,initialize:false))
+                {
+                    window.Show(); Application.DoEvents();
+                    var button=window.StudioButton;
+                    button.PerformClick();
+                    Check(handed!=null&&handed.Length==1&&handed[0]==canonical,"junction reader workspace handoff uses canonical file");
+                }
+                string executable=Path.Combine(target,"blocked.exe");File.WriteAllBytes(executable,new byte[]{77,90});
+                string directory=Path.Combine(target,"folder.md");Directory.CreateDirectory(directory);
+                RejectOpenedPath("relative.md","relative shell file rejected");
+                RejectOpenedPath(@"\\localhost\share\note.md","UNC shell file rejected before access");
+                RejectOpenedPath(file+":other.md","ADS shell file rejected");
+                RejectOpenedPath(@"\\?\"+file,"extended device shell path rejected");
+                RejectOpenedPath(@"\\.\NUL","device shell path rejected");
+                RejectOpenedPath(Path.Combine(alias,"blocked.exe"),"executable shell file rejected");
+                RejectOpenedPath(Path.Combine(alias,"folder.md"),"directory disguised as Markdown rejected");
+                RejectOpenedPath(Path.Combine(alias,"missing.md"),"missing shell file rejected");
+                Check(before.SequenceEqual(File.ReadAllBytes(file)),"junction routing and handoff preserve original bytes and BOM");
+            }
+            finally
+            {
+                // Never recursively delete a junction: unlink this fixture alias
+                // only, before the build runner removes the ordinary temp root.
+                if(Directory.Exists(alias))Directory.Delete(alias);
+            }
+            Check(File.Exists(file)&&before.SequenceEqual(File.ReadAllBytes(file)),"junction cleanup leaves target and original bytes intact");
+        }
         private static void RunOnUiMessageLoop(Func<Task> action)
         {
             Exception failure=null;
@@ -48,10 +212,6 @@ namespace YingXu.Desktop
                 Application.Run(loop);
             }
             if(failure!=null)throw new InvalidOperationException("Native WebView fixtures failed: "+failure);
-        }
-        private static string Script(WebView2 web,string code)
-        {
-            var task=web.CoreWebView2.ExecuteScriptAsync(code);Pump(task);return task.Result;
         }
         private static Task<string> ScriptAsync(CoreWebView2 web,string code) { return web.ExecuteScriptAsync(code); }
         private static async Task WaitForScriptAsync(CoreWebView2 web,string expression,string name,int seconds=20)
@@ -125,105 +285,6 @@ namespace YingXu.Desktop
             var serializer=new JavaScriptSerializer();
             await web.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",serializer.Serialize(new{type="keyDown",key=key,code=code,windowsVirtualKeyCode=virtualKey,nativeVirtualKeyCode=virtualKey}));
             await web.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",serializer.Serialize(new{type="keyUp",key=key,code=code,windowsVirtualKeyCode=virtualKey,nativeVirtualKeyCode=virtualKey}));
-        }
-        private static void RejectOpenedPath(string path,string name)
-        {
-            bool rejected=false;
-            try { Hub.ResolveOpenedFilePath(path); }
-            catch(ArgumentException) { rejected=true; }
-            catch(InvalidDataException) { rejected=true; }
-            catch(IOException) { rejected=true; }
-            catch(UnauthorizedAccessException) { rejected=true; }
-            Check(rejected,name);
-        }
-        private static void JunctionPaths(string temporary)
-        {
-            string fixture=Path.Combine(temporary,"junction-fixture");Directory.CreateDirectory(fixture);
-            string target=Path.Combine(fixture,"真实 文稿");Directory.CreateDirectory(target);
-            string alias=Path.Combine(fixture,"别名 资料");
-            string original="# 联接中文标题\r\n\r\n保留 **正文** 与 BOM。\r\n";
-            string file=Path.Combine(target,"中文 笔记.md"),opened=Path.Combine(alias,"中文 笔记.md");
-            File.WriteAllText(file,original,new UTF8Encoding(true));byte[] before=File.ReadAllBytes(file);
-            string command="$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path '"+alias.Replace("'","''")+"' -Target '"+target.Replace("'","''")+"' | Out-Null";
-            var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe"),
-                "-NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(Encoding.Unicode.GetBytes(command))) {
-                UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,RedirectStandardOutput=true,RedirectStandardError=true };
-            try
-            {
-                using(var process=Process.Start(start))
-                {
-                    if(!process.WaitForExit(15000))throw new TimeoutException("Junction fixture creation did not complete");
-                    string errors=process.StandardError.ReadToEnd();
-                    Check(process.ExitCode==0,"temporary directory junction created without elevation: "+errors);
-                }
-                Check((File.GetAttributes(alias)&FileAttributes.ReparsePoint)!=0,"fixture is a real filesystem junction");
-                string canonical=Hub.ResolveOpenedFilePath(file);
-                Check(String.Equals(canonical,Path.GetFullPath(file),StringComparison.OrdinalIgnoreCase),"ordinary shell path remains canonical");
-                Check(String.Equals(Hub.ResolveOpenedFilePath(opened),canonical,StringComparison.OrdinalIgnoreCase),"shell junction path resolves to real file");
-                Check(LaunchOptions.Parse(new[]{"--open",opened},Hub.Root).Paths.Single()==canonical,"explicit shell open canonicalizes junction");
-                Check(LaunchOptions.Parse(new[]{opened},Hub.Root).Paths.Single()==canonical,"positional shell open canonicalizes junction");
-                Check(OpenInbox.Decode(OpenInbox.Encode(new[]{opened})).Single()==canonical,"IPC decode canonicalizes junction path");
-                Check(QuickReaderDocument.Read(opened)==original,"junction reader retains exact Chinese text");
-                bool rejected=false;try { Hub.ValidateNativeFilePath(opened); } catch(InvalidDataException) { rejected=true; }
-            catch(IOException) { rejected=true; }
-                Check(rejected,"registered native path validator still rejects junctions");
-                string[] handed=null;
-                using(var window=new QuickReaderWindow(opened,paths=>handed=paths,initialize:false))
-                {
-                    window.Show();Application.DoEvents();
-                    var button=window.StudioButton;
-                    button.PerformClick();
-                    Check(handed!=null&&handed.Length==1&&handed[0]==canonical,"junction reader workspace handoff uses canonical file");
-                }
-                string executable=Path.Combine(target,"blocked.exe");File.WriteAllBytes(executable,new byte[]{77,90});
-                string directory=Path.Combine(target,"folder.md");Directory.CreateDirectory(directory);
-                RejectOpenedPath("relative.md","relative shell file rejected");
-                RejectOpenedPath(@"\\localhost\share\note.md","UNC shell file rejected before access");
-                RejectOpenedPath(file+":other.md","ADS shell file rejected");
-                RejectOpenedPath(@"\\?\"+file,"extended device shell path rejected");
-                RejectOpenedPath(@"\\.\NUL","device shell path rejected");
-                RejectOpenedPath(Path.Combine(alias,"blocked.exe"),"executable shell file rejected");
-                RejectOpenedPath(Path.Combine(alias,"folder.md"),"directory disguised as Markdown rejected");
-                RejectOpenedPath(Path.Combine(alias,"missing.md"),"missing shell file rejected");
-                Check(before.SequenceEqual(File.ReadAllBytes(file)),"junction routing and handoff preserve original bytes and BOM");
-            }
-            finally
-            {
-                // Never recursively delete a junction: unlink this fixture alias
-                // only, before the build runner removes the ordinary temp root.
-                if(Directory.Exists(alias))Directory.Delete(alias);
-            }
-            Check(File.Exists(file)&&before.SequenceEqual(File.ReadAllBytes(file)),"junction cleanup leaves target and original bytes intact");
-        }
-        [STAThread]
-        private static int Main(string[] args)
-        {
-            string fixtureRoot=Path.GetFullPath(args.Length>2?args[2]:Path.GetTempPath());
-            if(!Directory.Exists(fixtureRoot)||(File.GetAttributes(fixtureRoot)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("Native test fixture root must be an existing ordinary directory.");
-            string temporary=Path.GetFullPath(Path.Combine(fixtureRoot,"yingxu-lifecycle-reader-"+Guid.NewGuid().ToString("N")));
-            Directory.CreateDirectory(temporary);
-            Hub.Root=args[0];Hub.Data=Path.Combine(temporary,"data");Hub.Cache=Path.Combine(temporary,"cache");
-            Directory.CreateDirectory(Hub.Data);Directory.CreateDirectory(Hub.Cache);
-            Environment.SetEnvironmentVariable("YINGXU_DATA_DIR",Hub.Data);
-            Environment.SetEnvironmentVariable("YINGXU_PROJECTS_DIR",Path.Combine(temporary,"projects"));
-            Hub.Url="http://127.0.0.1:1/";Hub.Port=1;
-            Program.InstanceKey=Guid.NewGuid().ToString("N");Program.InitialFiles=new string[0];
-            Program.ActivateEvent=new EventWaitHandle(false,EventResetMode.AutoReset);
-            try
-            {
-                Application.EnableVisualStyles();
-                typeof(Program).GetMethod("PrepareLibraries",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,null);
-                Run(temporary,args.Length>1?Path.GetFullPath(args[1]):Path.Combine(Hub.Root,"runtime"));
-                Console.WriteLine("Quick reader tests passed: "+count);
-                return 0;
-            }
-            catch (Exception error) { Console.WriteLine("READER_ERROR "+error.GetType().Name+": "+error.Message); return 1; }
-            finally
-            {
-                Program.ActivateEvent.Dispose();
-                // Build runner removes only this isolated fixture after WebView exits.
-                Console.WriteLine("ZOOM_FIXTURE_CLEANUP_AFTER_EXIT="+temporary);
-            }
         }
         private static async Task NativeQuickVideoTests(string file,string browserRoot)
         {
@@ -385,7 +446,7 @@ namespace YingXu.Desktop
                 await WaitForScriptAsync(web.CoreWebView2,"!document.querySelector('.frame-overlay').hidden","explicit frame inspection displays the decoded still",10);
                 Check(await ScriptAsync(web.CoreWebView2,"window.nativeVideoReviewPlayer.video.paused") == "true","entering strict frame inspection pauses the native video");
                 await ScriptAsync(web.CoreWebView2,"document.querySelector('[data-frame=next]').click()");
-                await WaitForScriptAsync(web.CoreWebView2,"document.querySelector('.frame-overlay-label').textContent.includes('第 1 帧 ·')","strict next-frame button advances by displayed ordinal",10);
+                await WaitForScriptAsync(web.CoreWebView2,"document.querySelector('.frame-overlay-label').textContent.includes('解码静帧 1 /')","strict next-frame button advances by displayed ordinal",10);
                 Check(await ScriptAsync(web.CoreWebView2,"window.nativeVideoReviewPlayer.video.paused") == "true","strict adjacent frame remains a still while inspection is active");
                 await ScriptAsync(web.CoreWebView2,"document.querySelector('[data-frame=resume]').click()");
                 await WaitForScriptAsync(web.CoreWebView2,"document.querySelector('.frame-overlay').hidden&&!window.nativeVideoReviewPlayer.video.paused","return-to-video resumes at the approximate seek",10);
@@ -397,8 +458,37 @@ namespace YingXu.Desktop
                 host.Close();Application.DoEvents();
             }
         }
-        private static void VideoFrameAndRangeTests(string temporary,string runtimeRoot)
+        [STAThread]
+        private static int Main(string[] args)
         {
+            string temporary=Path.GetFullPath(Path.Combine(Path.GetTempPath(),"yingxu-lifecycle-reader-"+Guid.NewGuid().ToString("N")));
+            Directory.CreateDirectory(temporary);
+            Hub.Root=args[0];Hub.Data=Path.Combine(temporary,"data");Hub.Cache=Path.Combine(temporary,"cache");
+            Directory.CreateDirectory(Hub.Data);Directory.CreateDirectory(Hub.Cache);
+            Environment.SetEnvironmentVariable("YINGXU_DATA_DIR",Hub.Data);
+            Environment.SetEnvironmentVariable("YINGXU_PROJECTS_DIR",Path.Combine(temporary,"projects"));
+            Hub.Url="http://127.0.0.1:1/";Hub.Port=1;
+            Program.InstanceKey=Guid.NewGuid().ToString("N");Program.InitialFiles=new string[0];
+            Program.ActivateEvent=new EventWaitHandle(false,EventResetMode.AutoReset);
+            try
+            {
+                Application.EnableVisualStyles();
+                typeof(Program).GetMethod("PrepareLibraries",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,null);
+                Run(temporary);
+                Console.WriteLine("Quick reader tests passed: "+count);
+                return 0;
+            }
+            catch (Exception error) { Console.WriteLine("READER_ERROR "+error.GetType().Name+": "+error.Message); return 1; }
+            finally
+            {
+                Program.ActivateEvent.Dispose();
+                // Build runner removes only this isolated fixture after WebView exits.
+                Console.WriteLine("ZOOM_FIXTURE_CLEANUP_AFTER_EXIT="+temporary);
+            }
+        }
+        private static void VideoFrameAndRangeTests(string temporary)
+        {
+            QuickVideoBridgeTests();
             long start,end;
             Check(QuickVideoResource.Range("bytes=2-5",10,out start,out end)&&start==2&&end==5,"bounded media Range");
             Check(QuickVideoResource.Range("bytes=-3",10,out start,out end)&&start==7&&end==9,"suffix media Range");
@@ -414,9 +504,17 @@ namespace YingXu.Desktop
                 Check(slice.Read(buffer,0,1)==1&&buffer[0]==5,"range stream relative seek");
             }
             using(var window=new QuickReaderWindow(file,paths=>{},initialize:false)) {
+                window.SetRegisteredReturn("file",new string('b',32));
+                Check((string)Field(window,"returnSource")=="file" && (string)Field(window,"returnId")==new string('b',32),"quick window retains registered project identity independently of native path");
+                window.SetRegisteredReturn("external",new string('c',32));
+                Check((string)Field(window,"returnSource")=="external" && (string)Field(window,"returnId")==new string('c',32),"reused reader updates to the latest validated return identity");
+                window.SetRegisteredReturn(null,null);
+                Check(Field(window,"returnSource")==null && Field(window,"returnId")==null,"explicit shell open retains external-open return route");
                 window.Show();Application.DoEvents();var bounds=window.Bounds;
                 var caption=window.StudioButton.Parent;
                 Check(caption.Top==0 && caption.Visible,"workspace entry is in the top caption row");
+                var buttons=caption.Controls.OfType<Button>().OrderBy(button=>button.Left).ToArray();
+                Check(buttons.Length==4 && buttons[0]==window.StudioButton && buttons.All(button=>button.Text=="" && !String.IsNullOrEmpty(button.AccessibleName)),"caption uses four accessible vector buttons with entry before window controls");
                 window.SetPlayerFullScreen(true);Application.DoEvents();
                 Check(window.FormBorderStyle==FormBorderStyle.None && !caption.Visible,"native fullscreen removes frame and caption controls");
                 window.SetPlayerFullScreen(false);Application.DoEvents();
@@ -424,24 +522,61 @@ namespace YingXu.Desktop
                 window.WindowState=FormWindowState.Maximized;window.SetPlayerFullScreen(true);window.SetPlayerFullScreen(false);Application.DoEvents();
                 Check(window.WindowState==FormWindowState.Maximized,"native fullscreen restores maximized state");window.Close();
             }
-            string browserRoot=Path.Combine(runtimeRoot,"webview2");
-            if(File.Exists(Path.Combine(browserRoot,"msedgewebview2.exe")))
-            {
-                string synthetic=CreateVideoFixture(temporary,runtimeRoot);
-                RunOnUiMessageLoop(async delegate
-                {
-                    await NativeQuickVideoTests(synthetic,browserRoot);
-                    await NativeReviewFrameUiTests(synthetic,browserRoot,temporary);
-                });
-            }
-            else Console.WriteLine("SKIP native video playback and review UI: no fixed WebView2 runtime was supplied");
         }
 
-        private static void Run(string temporary,string runtimeRoot)
+        private static void QuickVideoBridgeTests()
+        {
+            string nonce=new string('a',32),id=new string('b',32),kind,parsed;
+            VideoPlayback playback;
+            var serializer=new JavaScriptSerializer();
+            Func<Dictionary<string,object>> valid=()=>serializer.Deserialize<Dictionary<string,object>>(serializer.Serialize(new {
+                action="open-quick-video",requestId=nonce,source="file",id=id,
+                playback=new{time=12.25,playing=false,volume=0.3,muted=true,rate=1.5,loop=true}
+            }));
+            var message=valid();
+            Check(QuickVideoBridge.TryRead(Hub.Url,Hub.Url,nonce,message,out kind,out parsed,out playback) && kind=="file" && parsed==id &&
+                playback.time==12.25 && !playback.playing && playback.volume==0.3 && playback.muted && playback.rate==1.5 && playback.loop,"native handoff validates and preserves all six playback fields");
+            message["source"]="external";
+            Check(QuickVideoBridge.TryRead(Hub.Url,Hub.Url,nonce,message,out kind,out parsed,out playback) && kind=="external","external registered video capability accepted");
+            foreach(string address in new[]{"https://127.0.0.1:1/","http://127.0.0.1:2/","http://localhost:1/","http://user@127.0.0.1:1/",Hub.Url+"quick-video.html",Hub.Url+"?path=test","https://example.invalid/"}) {
+                Check(!QuickVideoBridge.TryRead(address,Hub.Url,nonce,valid(),out kind,out parsed,out playback),"untrusted sender rejected "+address);
+                Check(!QuickVideoBridge.TryRead(Hub.Url,address,nonce,valid(),out kind,out parsed,out playback),"untrusted current page rejected "+address);
+            }
+            Check(!QuickVideoBridge.TryRead(Hub.Url,Hub.Url,null,valid(),out kind,out parsed,out playback),"unsolicited handoff rejected");
+            Check(!QuickVideoBridge.TryRead(Hub.Url,Hub.Url,new string('c',32),valid(),out kind,out parsed,out playback),"replayed or mismatched nonce rejected");
+            message=valid();message["path"]="C:\\private.mp4";
+            Check(!QuickVideoBridge.TryRead(Hub.Url,Hub.Url,nonce,message,out kind,out parsed,out playback),"page supplied path rejected");
+            foreach(string name in new[]{"id","source","requestId","action"}) {
+                message=valid();message[name]="../arbitrary";
+                Check(!QuickVideoBridge.TryRead(Hub.Url,Hub.Url,nonce,message,out kind,out parsed,out playback),"invalid identity field rejected "+name);
+            }
+            foreach(var pair in new[]{
+                new KeyValuePair<string,object>("time",-1D),new KeyValuePair<string,object>("time",Double.NaN),
+                new KeyValuePair<string,object>("volume",2D),new KeyValuePair<string,object>("rate",0D),
+                new KeyValuePair<string,object>("rate",Double.PositiveInfinity),new KeyValuePair<string,object>("volume","0.5"),
+                new KeyValuePair<string,object>("playing",1),new KeyValuePair<string,object>("muted","false"),new KeyValuePair<string,object>("loop",null)}) {
+                message=valid();((Dictionary<string,object>)message["playback"])[pair.Key]=pair.Value;
+                Check(!QuickVideoBridge.TryRead(Hub.Url,Hub.Url,nonce,message,out kind,out parsed,out playback),"invalid playback value rejected "+pair.Key);
+            }
+            message=valid();((Dictionary<string,object>)message["playback"]).Remove("loop");
+            Check(!QuickVideoBridge.TryRead(Hub.Url,Hub.Url,nonce,message,out kind,out parsed,out playback),"incomplete playback state rejected");
+            foreach(var pair in new[]{Tuple.Create("file","../private.mp4"),Tuple.Create("path",id),Tuple.Create((string)null,id),Tuple.Create("external",(string)null)}) {
+                bool rejected=false;try{QuickVideoBridge.ValidateReturnIdentity(pair.Item1,pair.Item2);}catch(InvalidDataException){rejected=true;}
+                Check(rejected,"invalid return identity rejected");
+            }
+        }
+
+        private static void Run(string temporary)
         {
             CoreWebView2Environment.SetLoaderDllFolderPath(Program.LoaderFolder);
             JunctionPaths(temporary);
-            VideoFrameAndRangeTests(temporary,runtimeRoot);
+            VideoFrameAndRangeTests(temporary);
+            string runtimeRoot=Path.Combine(Hub.Root,"runtime");
+            string synthetic=CreateVideoFixture(temporary,runtimeRoot);
+            RunOnUiMessageLoop(async delegate {
+                await NativeQuickVideoTests(synthetic,Path.Combine(runtimeRoot,"webview2"));
+                await NativeReviewFrameUiTests(synthetic,Path.Combine(runtimeRoot,"webview2"),temporary);
+            });
             string file=Path.Combine(temporary,"中文 阅览.md");
             string original="# 中文标题\r\n\r\n正文 **加粗**\r\n\r\n<script>window.injected=true</script>\r\n![remote](https://example.invalid/image.png)\r\n";
             foreach(var encoding in new Encoding[] { new UTF8Encoding(true),new UnicodeEncoding(false,true),new UnicodeEncoding(true,true),Encoding.GetEncoding(54936) })
@@ -451,8 +586,8 @@ namespace YingXu.Desktop
                 Check(QuickReaderDocument.Read(file)==original,"exact Chinese text and mixed formatting decoded "+encoding.WebName);
                 Check(before.SequenceEqual(File.ReadAllBytes(file)),"reader never rewrites source "+encoding.WebName);
             }
-            foreach(string ext in new[]{".md",".MARKDOWN",".txt",".json",".csv",".srt",".vtt"})Check(QuickReaderDocument.Supports("note"+ext),"quick routing "+ext);
-            foreach(string ext in new[]{".docx",".pdf",".html",".svg",".png",".excalidraw",".xmind"})Check(!QuickReaderDocument.Supports("note"+ext),"workspace routing "+ext);
+            foreach(string ext in new[]{".md",".MARKDOWN",".txt",".json",".csv",".srt",".vtt",".xmind",".XMIND"})Check(QuickReaderDocument.Supports("note"+ext),"quick routing "+ext);
+            foreach(string ext in new[]{".docx",".pdf",".html",".svg",".png",".excalidraw"})Check(!QuickReaderDocument.Supports("note"+ext),"workspace routing "+ext);
             string large=Path.Combine(temporary,"large.txt");
             using(var stream=File.Create(large))stream.SetLength(QuickReaderDocument.MaximumBytes+1);
             bool rejected=false;try { QuickReaderDocument.Read(large); } catch(InvalidDataException){rejected=true;}
@@ -472,6 +607,8 @@ namespace YingXu.Desktop
                 Console.WriteLine("READER_STATUS "+((Label)Field(window,"loading")).Text);
                 var web=(WebView2)Field(window,"web");
                 Check(web.CoreWebView2!=null,"reader browser initialized");
+                Check(web.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled && web.CoreWebView2.Settings.IsZoomControlEnabled,
+                    "text reader retains native keyboard accelerators and zoom routing");
                 DateTime until=DateTime.UtcNow.AddSeconds(15);
                 while(DateTime.UtcNow<until)
                 {
@@ -485,14 +622,74 @@ namespace YingXu.Desktop
                 Check(new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<string>(Script(web,"document.querySelector('#document strong').textContent"))=="加粗","real WebView renders Markdown emphasis");
                 Check(Script(web,"!!window.injected || !!document.querySelector('#document img')")=="false","HTML and remote images cannot execute or load");
                 Check(Script(web,"document.querySelector('#document').isContentEditable")=="false","quick reader is readonly");
+                Check(Script(web,"getComputedStyle(document.querySelector('#document')).userSelect!=='none'")=="true",
+                    "readonly text remains selectable for copy");
+                Script(web,"document.querySelector('#find').click()");
+                Check(Script(web,"!document.querySelector('.document-search').hidden && document.activeElement.matches('[data-document-query]')")=="true",
+                    "document search remains reachable and focuses its input");
+                Script(web,"document.querySelector('[data-document-close]').click()");
+                Check(Script(web,"document.querySelector('.document-search').hidden")=="true","document search closes without changing the source");
                 Script(web,"document.querySelector('#mode').click()");
                 Check(Script(web,"document.querySelector('#document').textContent.includes('<script>window.injected=true</script>')")=="true","source mode retains literal text");
-                var plus=window.Controls.OfType<ToolStrip>().Single().Items.OfType<ToolStripButton>().Single(item=>item.ToolTipText=="放大文字");
+                var zoom=(Button)Field(window,"zoom");
+                var zoomMenu=(ContextMenuStrip)Field(window,"zoomMenu");
+                var plus=(ToolStripMenuItem)Field(window,"larger");
+                var minus=(ToolStripMenuItem)Field(window,"smaller");
+                Check(!window.Controls.OfType<ToolStrip>().Any(),"reader has no second native toolbar row");
+                Check(zoom.Parent==window.StudioButton.Parent && zoom.Right<=window.StudioButton.Left && zoom.Text=="100%","compact percentage shares caption before workspace entry");
+                Check(zoom.AccessibleName.Contains("只读") && zoomMenu.Items.Count==3,"readonly status and all zoom actions remain accessible");
+                zoom.PerformClick();Application.DoEvents();
+                Check(zoomMenu.Visible,"percentage opens the native zoom menu");
+                Check(zoomMenu.AutoClose,"native zoom menu retains outside-click and Escape dismissal");
+                zoomMenu.Close();Application.DoEvents();
+                Check(!zoomMenu.Visible,"zoom menu closes without changing scale");
                 for(int i=0;i<5;i++)plus.PerformClick();
                 until=DateTime.UtcNow.AddSeconds(3);
-                while(((ToolStripButton)Field(window,"zoom")).Text!="150%" && DateTime.UtcNow<until) { Application.DoEvents();Thread.Sleep(20); }
-                Console.WriteLine("ZOOM "+web.ZoomFactor+" "+((ToolStripButton)Field(window,"zoom")).Text);
-                Check(Math.Abs(web.ZoomFactor-1.5)<0.01 && ((ToolStripButton)Field(window,"zoom")).Text=="150%","zoom changes text scale and indicator");
+                while(zoom.Text!="150%" && DateTime.UtcNow<until) { Application.DoEvents();Thread.Sleep(20); }
+                Console.WriteLine("ZOOM "+web.ZoomFactor+" "+zoom.Text);
+                Check(Math.Abs(web.ZoomFactor-1.5)<0.01 && zoom.Text=="150%","zoom changes text scale and caption indicator");
+                for(int i=0;i<30;i++)plus.PerformClick();
+                Check(Math.Abs(web.ZoomFactor-3)<0.01 && !plus.Enabled && zoom.Text=="300%","zoom menu clamps and disables its upper bound");
+                for(int i=0;i<40;i++)minus.PerformClick();
+                Check(Math.Abs(web.ZoomFactor-0.5)<0.01 && !minus.Enabled && zoom.Text=="50%","zoom menu clamps and disables its lower bound");
+                zoomMenu.Items[2].PerformClick();Application.DoEvents();
+                Check(Math.Abs(web.ZoomFactor-1)<0.01 && zoom.Text=="100%" && plus.Enabled && minus.Enabled,"reset restores scale and both menu actions");
+                // The API setter updates its default synchronously without raising
+                // ZoomFactorChanged. Exercise the renderer's trusted user gesture.
+                var wheelSerializer=new JavaScriptSerializer();
+                var wheelPoint=wheelSerializer.Deserialize<Dictionary<string,object>>(Script(web,
+                    "(()=>{const r=document.querySelector('#document').getBoundingClientRect();return {x:r.left+Math.min(30,r.width/2),y:r.top+Math.min(30,r.height/2)}})()"));
+                double beforeGesture=web.ZoomFactor;int zoomEvents=0;
+                EventHandler<EventArgs> observedZoom=delegate { zoomEvents++; };
+                web.ZoomFactorChanged+=observedZoom;
+                try {
+                    web.Focus();
+                    var elapsed=Stopwatch.StartNew();
+                    var gesture=web.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
+                        wheelSerializer.Serialize(new{type="mouseWheel",x=wheelPoint["x"],y=wheelPoint["y"],deltaX=0,deltaY=-120,modifiers=2}));
+                    while(elapsed.ElapsedMilliseconds<3000 && (!gesture.IsCompleted || zoomEvents==0 ||
+                        Math.Abs(web.ZoomFactor-beforeGesture)<.001 || zoom.Text!=Math.Round(web.ZoomFactor*100)+"%")) {
+                        Application.DoEvents();Thread.Sleep(20);
+                    }
+                    Console.WriteLine("ZOOM_GESTURE completed="+gesture.IsCompleted+" events="+zoomEvents+" before="+beforeGesture+" actual="+web.ZoomFactor+" caption="+zoom.Text+" elapsed_ms="+elapsed.ElapsedMilliseconds);
+                    Check(gesture.IsCompleted,"trusted reader zoom gesture completes within three seconds");
+                    gesture.GetAwaiter().GetResult();
+                    Check(zoomEvents>0 && Math.Abs(web.ZoomFactor-beforeGesture)>.001 && zoom.Text==Math.Round(web.ZoomFactor*100)+"%",
+                        "browser-originated zoom changes update the caption indicator");
+                } finally { web.ZoomFactorChanged-=observedZoom; }
+                zoomMenu.Items[2].PerformClick();
+                var caption=window.StudioButton.Parent;
+                var title=caption.Controls.OfType<Label>().Single();
+                string previousTitle=window.Text;Size previousSize=window.ClientSize;
+                window.Text=new string('长',120)+".md · 映序快速阅览";
+                foreach(int width in new[]{520,700,920}) {
+                    window.ClientSize=new Size(width,500);Application.DoEvents();
+                    Check(title.AutoEllipsis && title.Right<zoom.Left && zoom.Right<=window.StudioButton.Left &&
+                        caption.Controls.OfType<Button>().All(item=>item.Left>=0 && item.Right<=caption.Width),
+                        "long title and caption controls do not overlap at width "+width);
+                    Check(web.Top>=caption.Bottom,"document starts below the single caption at width "+width);
+                }
+                window.Text=previousTitle;window.ClientSize=previousSize;Application.DoEvents();
                 Check(window.MaximizeBox && window.FormBorderStyle==FormBorderStyle.Sizable,"reader has native resize and maximize controls");
                 var button=window.StudioButton;
                 Check(button.Parent is Panel && button.Right < button.Parent.Width,"workspace button is in the caption left of window controls");
@@ -502,10 +699,14 @@ namespace YingXu.Desktop
                 Check(saved.SequenceEqual(File.ReadAllBytes(file)),"native reader leaves BOM and source bytes intact");
                 var browserExited=new TaskCompletionSource<bool>();
                 web.CoreWebView2.Environment.BrowserProcessExited+=(sender,eventArgs)=>browserExited.TrySetResult(true);
+                zoom.PerformClick();Application.DoEvents();
+                Check(zoomMenu.Visible,"reader close fixture includes an open zoom menu");
                 window.Close();Application.DoEvents();
                 Pump(browserExited.Task);
                 Check(window.IsDisposed,"close destroys reader instead of hiding in tray");
+                Check(zoomMenu.IsDisposed,"closing the reader disposes its native zoom menu");
             }
+            NativeXMindWindowTests(temporary);
             // Routing is exercised inside one real message loop, with no workspace.
             Program.InitialFiles=new[]{file};
             using(var context=new DesktopContext(() => new StudioWindow(initialize:false,routed:true)))
@@ -520,6 +721,18 @@ namespace YingXu.Desktop
                     Check(!Application.OpenForms.OfType<StudioWindow>().Any(),"file launch does not show the workspace");
                     context.OpenStudio(new[]{file});
                     var studio=Application.OpenForms.OfType<StudioWindow>().Single();
+                    var studioCaption=studio.StudioButton.Parent;
+                    Check(studioCaption.Visible && studioCaption.Top==0 && studio.StudioButton.AccessibleName=="快速播放当前视频","workspace caption exposes the independent quick video entry");
+                    var studioBounds=studio.Bounds;
+                    studio.SetPlayerFullScreen(true);Application.DoEvents();
+                    Check(studio.FormBorderStyle==FormBorderStyle.None && !studioCaption.Visible && !studio.Controls.OfType<StatusStrip>().Any(bar=>bar.Visible),"workspace fullscreen removes caption border and status controls");
+                    studio.SetPlayerFullScreen(false);Application.DoEvents();
+                    Check(studio.Bounds==studioBounds && studioCaption.Visible && studio.Controls.OfType<StatusStrip>().All(bar=>bar.Visible),"workspace fullscreen restores bounds and all chrome");
+                    var returning=new VideoPlayback{time=12.25,playing=true,volume=0.4,muted=false,rate=1.25,loop=true};
+                    studio.OpenRegisteredVideo("file",new string('b',32),returning);
+                    var returns=(Queue<Tuple<string,string,VideoPlayback>>)Field(studio,"registeredVideoReturns");
+                    Check(returns.Count==1 && returns.Peek().Item1=="file" && returns.Peek().Item2==new string('b',32) && returns.Peek().Item3==returning,"registered return waits for desktop-ready without replacing identity or playback");
+                    Check(((Queue<string[]>)Field(studio,"pendingFiles")).Count==1,"registered return does not create an external-open request");
                     context.OpenStudio(new[]{file});
                     Check(Application.OpenForms.OfType<StudioWindow>().Count()==1 && Application.OpenForms.OfType<StudioWindow>().Single()==studio,"handoff reuses the same workspace instance");
                     Check(((System.Collections.Generic.Queue<string[]>)Field(studio,"pendingFiles")).Count==2,"workspace queues both handoffs until its editor is ready");

@@ -154,7 +154,7 @@
     listen(dialog,'close',destroy,{once:true});
     return {cancel,destroy};
   }
-  function install({api,showDialog,choose,toast,escapeHtml:esc,selectProject,refreshProjects,openFolder,deleteContents,getSelectedFolder=()=>null,onFolderChange=()=>{}}) {
+  function install({api,showDialog,choose,toast,escapeHtml:esc,selectProject,refreshProjects,openFolder,deleteContents,createProject,deleteProject,getSelectedFolder=()=>null,onFolderChange=()=>{}}) {
     let data = {folders:[],projects:[]}, folder = '*', query = '', page = 0, sequence = 0, activeDialog = null, dialogGeneration = 0, dragController = null;
     const size = 40;
     const error = e => toast(e.message || '项目库操作未完成。', 'error');
@@ -201,9 +201,11 @@
       const project = data.projects.find(p => p.id === projectId);
       if (!project) { toast('项目已不在项目库中，请刷新后重试。','error'); return; }
       await closeCurrent();
+      let composing=false;
       const dialog = showDialog({title:'重命名项目',subtitle:'修改项目显示名称，磁盘目录、素材和归类保持不变。',
         body:`<div class="field"><label for="libraryProjectName">项目名称</label><input id="libraryProjectName" name="name" maxlength="80" required value="${esc(project.name)}" autofocus></div>`,
         submit:'保存名称',onSubmit:async form => {
+          if(composing){toast('请先确认正在输入的项目名称。','info');return false;}
           const name = form.elements.name.value.trim();
           if (!name) throw new Error('请输入项目名称。');
           if ([...name].length > 80) throw new Error('项目名称最多 80 字。');
@@ -216,6 +218,8 @@
           catch (_) { toast('名称已保存，页面刷新未完成；重新打开项目库可查看。','error'); return; }
           toast('项目名称已保存。');
         }});
+      const input=dialog.querySelector('#libraryProjectName');
+      input.addEventListener('compositionstart',()=>{composing=true;});input.addEventListener('compositionend',()=>{composing=false;});
       returnOnClose(dialog);
     }
     async function assignProject(projectId) {
@@ -243,14 +247,14 @@
       return `<button type="button" data-library-folder="*" title="拖动分类到这里可移回项目库顶层">全部项目 <span>${data.projects.length}</span></button><button type="button" data-library-folder="">未分类</button>` + folderRows(data.folders).map(f => `<button type="button" class="project-library-folder-button" data-library-folder="${esc(f.id)}" title="${esc(f.label)} · 拖动到分类可建立上下级" style="padding-left:${8+Math.min(f.depth,12)*12}px"><span class="project-library-folder-grip" data-library-folder-drag aria-hidden="true">⠿</span><span class="project-library-folder-name">▱ ${esc(f.name)}</span></button>`).join('');
     }
     function projectHtml(project) {
-      return `<article class="project-library-card" data-library-project="${esc(project.id)}"><span class="project-library-drag-grip" data-library-drag aria-hidden="true" title="拖动归类">⠿</span><div role="button" tabindex="0" class="project-library-open" data-library-open="${esc(project.id)}"><strong>${esc(project.name)}</strong><span>${esc(folderName(project.folder_id))} · ${Number(project.counts?.total) || 0} 项素材</span>${project.description ? `<small>${esc(project.description)}</small>` : ''}</div><div class="project-library-card-actions"><button type="button" class="button button-ghost" data-library-rename="${esc(project.id)}" aria-label="重命名项目 ${esc(project.name)}">重命名</button><button type="button" class="button button-secondary" data-library-assign="${esc(project.id)}" aria-label="归类 ${esc(project.name)}">归类</button></div></article>`;
+      return `<article class="project-library-card" data-library-project="${esc(project.id)}"><span class="project-library-drag-grip" data-library-drag aria-hidden="true" title="拖动归类">⠿</span><div role="button" tabindex="0" class="project-library-open" data-library-open="${esc(project.id)}" aria-label="打开项目 ${esc(project.name)}"><strong>${esc(project.name)}</strong><span>${esc(folderName(project.folder_id))} · ${Number(project.counts?.total) || 0} 项素材</span>${project.description ? `<small>${esc(project.description)}</small>` : ''}</div><div class="project-library-card-actions"><button type="button" class="button button-ghost" data-library-rename="${esc(project.id)}" aria-label="重命名项目 ${esc(project.name)}">重命名</button><button type="button" class="button button-secondary" data-library-assign="${esc(project.id)}" aria-label="归类 ${esc(project.name)}">归类</button>${deleteProject?`<button type="button" class="button button-ghost" data-library-trash="${esc(project.id)}" title="移入映序回收站，可恢复；保留原文件" aria-label="删除项目 ${esc(project.name)}（可恢复）">删除</button>`:''}</div></article>`;
     }
     function drawResults(dialog) {
       const projects = filterProjects(data, folder, query);
       page = Math.min(page, Math.max(0,Math.ceil(projects.length / size) - 1));
       const title = query.trim() ? '全库搜索结果' : folder === '*' ? '全部项目' : folderName(folder);
       dialog.querySelector('[data-library-heading]').textContent = `${title} · ${projects.length} 个项目`;
-      dialog.querySelector('[data-library-results]').innerHTML = projects.slice(page*size,(page+1)*size).map(projectHtml).join('') || '<p class="project-library-empty">这里还没有项目。可以先在项目空间创建项目，再选择“归类”。</p>';
+      dialog.querySelector('[data-library-results]').innerHTML = projects.slice(page*size,(page+1)*size).map(projectHtml).join('') || '<p class="project-library-empty">这里还没有项目。点击“新建项目”即可开始，名称可以稍后修改。</p>';
       dialog.querySelector('[data-library-page]').textContent = `${page + 1} / ${Math.max(1,Math.ceil(projects.length/size))}`;
       dialog.querySelector('[data-library-prev]').disabled = page === 0;
       dialog.querySelector('[data-library-next]').disabled = (page+1)*size >= projects.length;
@@ -272,8 +276,8 @@
       if (options.projectId) { await assignProject(options.projectId); return; }
       await closeCurrent();
       if (ticket !== sequence) return;
-      const dialog = showDialog({title:'项目库',subtitle:'分类可拖到其他分类下，或移回顶层；项目可拖动归类。仅整理层级，不移动磁盘文件。触屏用左侧握柄，键盘可在“编辑分类”中选择上级。',wide:true,
-        body:`<div class="project-library-toolbar"><label class="project-library-search"><span class="sr-only">搜索全部项目</span><input type="search" data-library-search placeholder="搜索全部项目…" value="${esc(query)}"></label><button type="button" class="button button-secondary" data-library-new>＋ 新建分类</button></div><div class="project-library-layout"><nav class="project-library-folders" aria-label="项目分类">${foldersHtml()}</nav><section class="project-library-content"><div class="project-library-section-head"><strong data-library-heading></strong><div data-library-folder-tools><button type="button" class="button button-ghost" data-library-edit>编辑分类</button><button type="button" class="button button-ghost" data-library-delete>删除空分类</button>${deleteContents ? '<button type="button" class="button button-ghost" data-library-delete-contents>删除分类及全部内容</button>' : ''}</div></div><div class="project-library-results" data-library-results></div><div class="project-library-pagination"><button type="button" class="button button-ghost" data-library-prev>上一页</button><span data-library-page></span><button type="button" class="button button-ghost" data-library-next>下一页</button></div></section></div>`,
+      const dialog = showDialog({title:'项目库',subtitle:'点击项目直接打开。新建先使用未命名名称，可稍后修改；保存画板只更新原画板及其版本，不会另建项目。拖动握柄可归类。',wide:true,
+        body:`<div class="project-library-toolbar"><label class="project-library-search"><span class="sr-only">搜索全部项目</span><input type="search" data-library-search placeholder="搜索全部项目…" value="${esc(query)}"></label>${createProject?'<button type="button" class="button button-primary" data-library-create-project>＋ 新建项目</button>':''}<button type="button" class="button button-secondary" data-library-new>＋ 新建分类</button></div><div class="project-library-layout"><nav class="project-library-folders" aria-label="项目分类">${foldersHtml()}</nav><section class="project-library-content"><div class="project-library-section-head"><strong data-library-heading></strong><div data-library-folder-tools><button type="button" class="button button-ghost" data-library-edit>编辑分类</button><button type="button" class="button button-ghost" data-library-delete>删除空分类</button>${deleteContents ? '<button type="button" class="button button-ghost" data-library-delete-contents>删除分类及全部内容</button>' : ''}</div></div><div class="project-library-results" data-library-results></div><div class="project-library-pagination"><button type="button" class="button button-ghost" data-library-prev>上一页</button><span data-library-page></span><button type="button" class="button button-ghost" data-library-next>下一页</button></div></section></div>`,
         actions:'<button type="button" class="button button-primary" data-dialog-cancel>完成</button>'});
       activeDialog = dialog; dialogGeneration++;
       if(openFolder){
@@ -344,6 +348,7 @@
           if (button.dataset.libraryOpen) { await closeCurrent(); const result = await selectProject(button.dataset.libraryOpen); if (result === false) await open(); }
           else if (button.dataset.libraryRename) await renameProject(button.dataset.libraryRename);
           else if (button.dataset.libraryAssign) await assignProject(button.dataset.libraryAssign);
+          else if (button.dataset.libraryTrash && deleteProject) {const id=button.dataset.libraryTrash;await closeCurrent();await deleteProject(id);await open();}
           else if (button.hasAttribute('data-library-edit')) await editFolder(folder);
           else if (button.hasAttribute('data-library-delete')) await deleteFolder(folder);
           else if (button.hasAttribute('data-library-delete-contents') && deleteContents) {
@@ -356,6 +361,10 @@
       dialog.querySelector('[data-library-new]').addEventListener('click',async () => {
         if (busy) return; busy = true;
         try { await editFolder(); } catch(e) { error(e); } finally { busy = false; }
+      });
+      if(createProject)dialog.querySelector('[data-library-create-project]').addEventListener('click',async()=>{
+        if(busy)return;busy=true;
+        try{await closeCurrent();if(await createProject()===false)await open();}catch(e){error(e);await open();}finally{busy=false;}
       });
       drawResults(dialog);
     }

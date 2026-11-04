@@ -4,6 +4,27 @@
   const children = t => Object.entries(t.children || {}).flatMap(([group, list]) => list.map(topic => ({topic, group})));
   const uid = () => crypto.randomUUID().replaceAll('-', '');
   const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+  const hexColor = value => typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value) ? value : null;
+  function colorLuminance(color) {
+    const channels = color.slice(1).match(/../g).map(value => {
+      const channel = parseInt(value, 16) / 255;
+      return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
+    });
+    return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+  }
+  function colorContrast(first, second) {
+    const a = colorLuminance(first), b = colorLuminance(second);
+    return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+  }
+  // Display-only: never repair the archive's style objects or serialized draft.
+  function topicDisplayColors(style, palette, central) {
+    const background = hexColor(palette.background) || '#ffffff', text = hexColor(palette.text) || '#171717';
+    const fill = hexColor(style['svg:fill']), surface = fill || (central ? text : background);
+    const preferred = hexColor(style['fo:color']) || (central ? background : text);
+    const color = colorContrast(preferred, surface) >= 4.5 ? preferred :
+      colorContrast('#000000', surface) >= colorContrast('#ffffff', surface) ? '#000000' : '#ffffff';
+    return {fill, color};
+  }
   const priorities = Array.from({length:9}, (_, i) => [`priority-${i + 1}`, `优先级 ${i + 1}`]);
   const progress = [['task-start','未开始'],['task-oct','进度 12.5%'],['task-quarter','进度 25%'],['task-3oct','进度 37.5%'],['task-half','进度 50%'],['task-5oct','进度 62.5%'],['task-3quar','进度 75%'],['task-7oct','进度 87.5%'],['task-done','已完成'],['task-pause','已暂停']];
   function mount({parent, value, editable, selectedId, sheetIndex = 0, notice, viewState = {}, onChange, onSelection, onViewChange, onComposition, onBlocked, onCopy, onPickLink, onOpenLink}) {
@@ -12,7 +33,7 @@
     let composing = false, destroyed = false, editing = null, fieldSession = null, pan = null, marquee = null, space = false, dragId = null;
     let selection = new Set(viewState.documentContent === value && Array.isArray(viewState.selection) ? viewState.selection : [selectedId || sheets[current].rootTopic.id]);
     let entries = [], byId = new Map(), visible = [], positions = new Map(), cards = new Map(), matches = [], bounds;
-    let zoom = 1, x = 0, y = 0, initialized = false, layout = viewState.layout === 'right' ? 'right' : 'balanced';
+    let zoom = 1, x = 0, y = 0, initialized = false, layout = viewState.layout === 'right' ? 'right' : 'balanced', palette;
     const folded = new Set(viewState.folded || []), cameras = {...viewState.cameras}, undo = viewState.documentContent === value ? [...(viewState.undo || [])] : [], redo = viewState.documentContent === value ? [...(viewState.redo || [])] : [];
     const abort = new AbortController(), signal = abort.signal;
     const el = (tag, text, cls) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
@@ -45,7 +66,7 @@
     button(tools, '全部展开', '展开所有主题', () => { if (!ready()) return; finishEdit(); folded.clear(); render(); });
     const direction = el('select'); direction.setAttribute('aria-label', '导图布局');
     for (const [key, text] of [['balanced', '左右展开'], ['right', '向右展开']]) { const o = el('option', text); o.value = key; direction.appendChild(o); } direction.value = layout; tools.appendChild(direction);
-    const help = el('details', undefined, 'xmind-help'); help.append(el('summary', '操作提示'), el('p', '左键单选，空白处拉框多选；Ctrl / ⌘ 点击切换选中，Shift 点击追加，Ctrl / ⌘ A 全选展开主题。中键拖动画布，Ctrl / ⌘ 滚轮缩放。Delete 一次删除选中分支，Ctrl / ⌘ Z 撤销整批操作。双击或 F2 编辑，文字可拖选复制；Tab 新建子主题，Enter 新建同级。节点下方可查看标注、打开链接；右下角手柄移动选中分支。')); tools.appendChild(help);
+    const help = el('details', undefined, 'xmind-help'); help.append(el('summary', '操作提示'), el('p', '左键单选，空白处拉框多选；Ctrl / ⌘ 点击切换选中，Shift 点击追加，Ctrl / ⌘ A 全选展开主题。按住鼠标滚轮（中键）拖动画布，也可按住空格加左键拖动；Ctrl / ⌘ 滚轮缩放。Delete 一次删除选中分支，Ctrl / ⌘ Z 撤销整批操作。双击或 F2 编辑，文字可拖选复制；Tab 新建子主题，Enter 新建同级。节点下方可查看标注、打开链接；右下角手柄移动选中分支。')); tools.appendChild(help);
     const body = el('div', undefined, 'xmind-body'), outline = el('aside', undefined, 'xmind-outline'), properties = el('aside', undefined, 'xmind-properties');
     outline.setAttribute('aria-label', '主题大纲'); properties.setAttribute('aria-label', '主题属性');
     for (const [host, name, key] of [[outline, '大纲', 'outline'], [properties, '主题属性', 'properties']]) { const head = el('div', undefined, 'xmind-panel-heading'); head.appendChild(el('strong', name)); button(head, '×', `收起${name}`, () => panel(key)); host.appendChild(head); }
@@ -293,7 +314,7 @@
       const e = p.entry, card = el('div', undefined, 'xmind-topic'); card.dataset.topicId = e.topic.id; card.tabIndex = -1; card.setAttribute('role', 'treeitem'); card.style.setProperty('--branch-color', `var(--xmind-branch-${e.branch})`);
       if (!e.depth) card.classList.add('central'); if (e.group === 'detached') card.classList.add('detached'); if (e.group === 'summary') card.classList.add('summary');
       const style = topicStyle(e.topic); card.style.fontSize = `${textSize(e)}px`; card.style.lineHeight = `${Math.ceil(textSize(e) * 1.5)}px`;
-      for (const [key, css] of [['svg:fill', 'backgroundColor'], ['fo:color', 'color']]) if (typeof style[key] === 'string' && /^#[a-f\d]{6}$/i.test(style[key])) card.style[css] = style[key];
+      applyCardColors(card, e);
       if (['normal', 'bold', '400', '500', '600', '700'].includes(style['fo:font-weight'])) card.style.fontWeight = style['fo:font-weight']; if (['normal', 'italic'].includes(style['fo:font-style'])) card.style.fontStyle = style['fo:font-style'];
       card.appendChild(el('span', e.topic.title || '（空主题）', 'xmind-topic-text'));
       if (children(e.topic).length) { const b = button(card, folded.has(e.topic.id) ? `＋${descendants(e.topic.id).size - 1}` : '−', '折叠或展开此分支', event => { event.stopPropagation(); fold(e.topic.id); }, 'xmind-fold'); b.setAttribute('aria-expanded', String(!folded.has(e.topic.id))); }
@@ -403,11 +424,16 @@
       }
       menu.hidden = false; const r = root.getBoundingClientRect(); menu.style.left = `${clamp(px - r.left, 0, Math.max(0, r.width - 180))}px`; menu.style.top = `${clamp(py - r.top, 0, Math.max(0, r.height - menu.offsetHeight))}px`; menu.querySelector('button:not(:disabled)')?.focus();
     }
-    function endPan() { if (!pan) return; const old = pan; pan = null; stage.classList.remove('panning'); if (stage.hasPointerCapture(old.id)) stage.releasePointerCapture(old.id); viewChanged(); }
+    function releasePointer(id) {
+      // Closing or removing a view can invalidate capture between these calls.
+      try { if (stage.hasPointerCapture(id)) stage.releasePointerCapture(id); } catch (_) { /* already released */ }
+    }
+    function endPan() { if (!pan) return; const old = pan; pan = null; stage.classList.remove('panning'); releasePointer(old.id); viewChanged(); }
+    function cancelCanvasGesture() { endPan(); endMarquee(true); space = false; stage.classList.remove('pan-ready'); }
     function endMarquee(cancel = false) {
       if (!marquee) return; const old = marquee; marquee = null;
       marqueeBox.hidden = true; stage.classList.remove('selecting');
-      if (stage.hasPointerCapture(old.id)) stage.releasePointerCapture(old.id);
+      releasePointer(old.id);
       if (cancel) setSelection([...old.base], old.primary); else { controls(); viewChanged(); }
     }
     function updateMarquee(event) {
@@ -429,25 +455,35 @@
     listen(stage, 'wheel', event => { if (!event.deltaX && !event.deltaY) return; event.preventDefault(); event.stopPropagation(); menu.hidden = true; const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1; if (event.ctrlKey || event.metaKey) { const r = stage.getBoundingClientRect(); zoomAt(zoom * Math.exp(-clamp(event.deltaY * scale, -240, 240) * .002), event.clientX - r.left, event.clientY - r.top); } else { x -= (event.shiftKey ? event.deltaY : event.deltaX) * scale; y -= (event.shiftKey ? 0 : event.deltaY) * scale; paint(); viewChanged(); } }, {passive:false});
     listen(stage, 'pointerdown', event => {
       menu.hidden = true;
+      // Space is a canvas shortcut, never an override for ordinary text/control input.
+      if (event.button === 0 && event.target.closest('input,textarea,select,button,[contenteditable=true]')) return;
       const panning = event.button === 1 || event.button === 0 && space;
       if (!panning && (event.button !== 0 || event.target.closest('.xmind-topic'))) return;
       if (!ready() || pan || marquee) return;
-      event.preventDefault(); event.stopPropagation(); finishEdit(); stage.focus({preventScroll:true});
-      if (panning) { pan = {id:event.pointerId, x:event.clientX, y:event.clientY}; stage.classList.add('panning'); }
+      event.preventDefault(); event.stopPropagation();
+      // Panning changes only the camera; keep an active text edit and its selection.
+      if (panning) { pan = {id:event.pointerId, button:event.button, mask:event.button === 1 ? 4 : 1, x:event.clientX, y:event.clientY}; stage.classList.add('panning'); }
       else {
+        finishEdit(); stage.focus({preventScroll:true});
         const r = stage.getBoundingClientRect();
         marquee = {id:event.pointerId, x:event.clientX - r.left, y:event.clientY - r.top, base:new Set(selection), primary:selected, add:event.ctrlKey || event.metaKey || event.shiftKey, toggle:event.ctrlKey || event.metaKey, moved:false};
         if (!marquee.add) setSelection([]); window.getSelection()?.removeAllRanges(); stage.classList.add('selecting');
       }
       try { stage.setPointerCapture(event.pointerId); } catch (_) { /* document fallback */ }
-    });
+    }, {capture:true});
     listen(document, 'pointermove', event => {
-      if (marquee && event.pointerId === marquee.id) { if (!event.buttons) { endMarquee(); return; } event.preventDefault(); updateMarquee(event); return; }
-      if (!pan || event.pointerId !== pan.id) return; if (!event.buttons) { endPan(); return; } event.preventDefault(); x += event.clientX - pan.x; y += event.clientY - pan.y; pan.x = event.clientX; pan.y = event.clientY; paint();
+      if (marquee && event.pointerId === marquee.id) { if (!(event.buttons & 1)) { endMarquee(); return; } event.preventDefault(); updateMarquee(event); return; }
+      if (!pan || event.pointerId !== pan.id) return; if (!(event.buttons & pan.mask)) { endPan(); return; }
+      event.preventDefault();
+      // Camera translation and client coordinates both use viewport CSS pixels;
+      // do not divide the drag distance by the separately transformed world zoom.
+      x += event.clientX - pan.x; y += event.clientY - pan.y; pan.x = event.clientX; pan.y = event.clientY; paint();
     }, {capture:true, passive:false});
     for (const type of ['pointerup', 'pointercancel']) listen(document, type, event => { if (pan?.id === event.pointerId) endPan(); if (marquee?.id === event.pointerId) endMarquee(type === 'pointercancel'); }, {capture:true});
-    listen(stage, 'lostpointercapture', () => { endPan(); endMarquee(); }); listen(window, 'blur', () => { endPan(); endMarquee(true); space = false; stage.classList.remove('pan-ready'); });
-    for (const type of ['mousedown', 'auxclick']) listen(stage, type, event => { if (event.button === 1) { event.preventDefault(); event.stopPropagation(); } });
+    listen(stage, 'lostpointercapture', event => { if (pan?.id === event.pointerId) endPan(); if (marquee?.id === event.pointerId) endMarquee(true); });
+    for (const type of ['blur', 'pagehide']) listen(window, type, cancelCanvasGesture);
+    listen(document, 'visibilitychange', () => { if (document.hidden) cancelCanvasGesture(); });
+    for (const type of ['mousedown', 'auxclick']) listen(stage, type, event => { if (event.button === 1) { event.preventDefault(); event.stopPropagation(); } }, {capture:true});
     listen(root, 'pointerdown', event => { if (!menu.contains(event.target)) menu.hidden = true; }, {capture:true});
     listen(root, 'copy', event => { if (event.target.closest('input,textarea') || window.getSelection()?.toString() || !event.clipboardData) return; event.preventDefault(); event.stopPropagation(); event.clipboardData.setData('text/plain', selectionText(false)); });
     listen(root, 'paste', event => {
@@ -461,7 +497,7 @@
       const mod = event.ctrlKey || event.metaKey, key = event.key.toLowerCase(), input = !!event.target.closest('input,textarea,select,[contenteditable=true]');
       if (event.isComposing || composing || event.keyCode === 229) { if (!input && ['tab','enter','delete'].includes(key)) { event.preventDefault(); event.stopPropagation(); } return; }
       if (mod && key === 'f') { event.preventDefault(); event.stopPropagation(); search.focus(); search.select(); return; }
-      if (key === 'escape') { menu.hidden = true; if (marquee) endMarquee(true); else setSelection([]); controls(); if (search.value) { search.value = ''; updateSearch(); paint(); renderOutline(); } event.stopPropagation(); return; }
+      if (key === 'escape') { menu.hidden = true; if (pan) cancelCanvasGesture(); else if (marquee) endMarquee(true); else setSelection([]); controls(); if (search.value) { search.value = ''; updateSearch(); paint(); renderOutline(); } event.stopPropagation(); return; }
       if (input) return;
       if (event.target.closest('button,select,summary') && !mod && key !== 'delete') return;
       if (mod && key === 'a') { event.preventDefault(); event.stopPropagation(); setSelection(visible.map(e => e.topic.id), selected, true); return; }
@@ -472,12 +508,26 @@
       if (key.startsWith('arrow')) { event.preventDefault(); event.stopPropagation(); const e = selectedEntry(), at = visible.findIndex(c => c.topic.id === selected); const next = key === 'arrowup' ? visible[Math.max(0, at - 1)] : key === 'arrowdown' ? visible[Math.min(visible.length - 1, at + 1)] : key === 'arrowleft' ? byId.get(e.parent?.id) : byId.get(children(e.topic)[0]?.topic.id); if (next) focusTopic(next.topic.id); return; }
       if (!mod && !event.altKey && event.key.length === 1 && stage.contains(event.target)) { event.preventDefault(); event.stopPropagation(); startEdit(event.key); }
     });
-    listen(root, 'keyup', event => { if (event.key === ' ') { space = false; stage.classList.remove('pan-ready'); } });
-    listen(picker, 'change', () => { if (!ready()) { picker.value = String(current); return; } finishEdit(); saveCamera(); current = Number(picker.value); selected = sheets[current].rootTopic.id; selection = new Set([selected]); fieldSession = null; initialized = false; render(); });
+    listen(root, 'keyup', event => { if (event.key === ' ') { if (pan?.button === 0) endPan(); space = false; stage.classList.remove('pan-ready'); } });
+    listen(picker, 'change', () => { if (!ready()) { picker.value = String(current); return; } cancelCanvasGesture(); finishEdit(); saveCamera(); current = Number(picker.value); selected = sheets[current].rootTopic.id; selection = new Set([selected]); fieldSession = null; initialized = false; render(); });
     listen(direction, 'change', () => { if (!ready()) { direction.value = layout; return; } finishEdit(); layout = direction.value; render(); fit(); }); listen(search, 'input', () => { updateSearch(); paint(); renderOutline(); }); listen(search, 'keydown', event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); event.stopPropagation(); stepMatch(event.shiftKey ? -1 : 1); } });
     listen(fontSize, 'change', () => setStyle({'fo:font-size':fontSize.value})); listen(colors, 'change', () => { const [fill, color] = colors.value.split('|'); setStyle({'svg:fill':fill, 'fo:color':color}); });
+    function applyCardColors(card, entry) {
+      const colors = topicDisplayColors(topicStyle(entry.topic), palette, !entry.depth);
+      card.style.backgroundColor = colors.fill || '';
+      card.style.color = colors.color;
+    }
+    function refreshPalette() {
+      const style = getComputedStyle(root);
+      palette = {background:style.getPropertyValue('--bg').trim(), text:style.getPropertyValue('--text').trim()};
+      for (const [id, card] of cards) { const entry = byId.get(id); if (entry) applyCardColors(card, entry); }
+    }
+    refreshPalette();
+    // Theme changes update existing nodes without destroying an active text edit.
+    const appearanceObserver = new MutationObserver(refreshPalette);
+    appearanceObserver.observe(document.documentElement, {attributes:true, attributeFilter:['data-appearance', 'style', 'class']});
     const observer = new ResizeObserver(() => { if (!initialized) fit(); else paint(); }); observer.observe(stage); render();
-    return {isComposing:() => composing, getViewState, focusSearch:() => search.focus(), destroy:() => { if (destroyed) return; finishEdit(); endPan(); endMarquee(true); viewChanged(); destroyed = true; observer.disconnect(); abort.abort(); root.remove(); }};
+    return {isComposing:() => composing, getViewState, focusSearch:() => search.focus(), destroy:() => { if (destroyed) return; finishEdit(); cancelCanvasGesture(); viewChanged(); destroyed = true; observer.disconnect(); appearanceObserver.disconnect(); abort.abort(); root.remove(); }};
   }
   window.YingXuXmind = {mount};
 })();

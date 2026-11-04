@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,13 @@ from macos_app import PREVIEW
 from yingxu import __version__, __mac_bundle_build__
 
 
+def require_matching_preview(preview, source_version):
+    if not re.fullmatch(re.escape(source_version) + r'-mac\.[1-9][0-9]*', preview):
+        raise ValueError('macOS preview version must match the current source version before building')
+
+
 def main():
+    require_matching_preview(PREVIEW, __version__)
     if sys.platform != 'darwin' or platform.machine() != 'arm64':
         raise SystemExit('Build on an Apple Silicon macOS host.')
     import imageio_ffmpeg

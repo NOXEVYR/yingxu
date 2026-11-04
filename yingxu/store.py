@@ -15,6 +15,7 @@ import threading
 import uuid
 
 from .project_layout import category_paths, extra_directories, project_parent, reserve_directory
+from . import project_management
 
 CATEGORIES = {
     'unclassified': ('未分类', '05_Unclassified'),
@@ -43,6 +44,8 @@ KINDS = {
 }
 SAFE_EXTENSIONS = frozenset(KINDS)
 TEXT_LIMIT = 2 * 1024 * 1024
+TEXT_READ_LIMIT = 32 * 1024 * 1024
+LARGE_TEXT_NOTICE = '长文只读 · 全文已载入，可分页阅读、目录导航和全文查找；超过 2 MiB 的原文件不在此编辑。'
 _NO_TARGET_FOLDER = object()
 
 
@@ -182,6 +185,7 @@ class Store:
               ON cross_project_residuals(source_project_id,device,file_id,birth);
             ''')
             # Additive migrations preserve earlier catalogues and soft removals.
+            project_management.init(db)
             for table, columns in {
                 'projects': [('removed', 'INTEGER NOT NULL DEFAULT 0'), ('removed_batch', 'TEXT'), ('layout_version', 'INTEGER NOT NULL DEFAULT 0')],
                 'items': [('folder_id', 'TEXT'), ('removed_batch', 'TEXT')],
@@ -235,12 +239,12 @@ class Store:
         with self.connection() as db:
             rows = [dict(r) for r in db.execute('SELECT * FROM projects WHERE removed=0 ORDER BY created DESC')]
             for row in rows:
-                counts = db.execute("SELECT count(*) AS total,sum(category='shots') AS shots,sum(category='shots' AND status='已完成') AS completed,sum(kind IN ('markdown','text','docx','excalidraw','xmind')) AS documents FROM items WHERE project_id=? AND removed=0", (row['id'],)).fetchone()
+                counts = db.execute("SELECT count(*) AS total,sum(category='shots') AS shots,sum(category='shots' AND status='已完成') AS completed,sum(kind IN ('markdown','text','docx','excalidraw','xmind')) AS documents FROM items WHERE project_id=? AND removed=0 AND " + project_management.creative(), (row['id'],)).fetchone()
                 row['counts'] = {k: int(v or 0) for k, v in dict(counts).items()}
         return rows
 
-    def create_project(self, name, description='', *, folder_id=None):
-        name = safe_name(name)
+    def create_project(self, name, description='', *, folder_id=None, untitled=False):
+        name = '未命名项目' if untitled else safe_name(name)
         if len(str(description)) > 4000:
             raise UserError('项目简介最多4000字。')
         if folder_id is not None and (not isinstance(folder_id,str) or not folder_id):
@@ -256,7 +260,14 @@ class Store:
                     # a concurrent deletion cannot orphan the newly created project.
                     db.execute('BEGIN IMMEDIATE')
                     parent = project_parent(db, storage_root, folder_id, made_dirs)
+                    if untitled:
+                        occupied = {row[0].casefold() for row in db.execute('SELECT name FROM projects')}
+                        occupied.update(entry.name.casefold() for entry in parent.iterdir())
+                        base = name; number = 1
+                        while name.casefold() in occupied:
+                            number += 1; name = f'{base} {number}'
                     root = reserve_directory(db, parent, name, made_dirs)
+                    if untitled:name = root.name
                     layout = {'layout_version': 1}
                     for folder in list(category_paths(layout).values()) + extra_directories(layout):
                         current=root
@@ -267,8 +278,10 @@ class Store:
                     target=root/'README_项目.md'
                     with target.open('x',encoding='utf-8') as handle:
                         readme=target
-                        handle.write(f'# {name}\n\n{description}\n\n此项目由映序管理，文件可独立使用。\n')
+                        handle.write(project_management.readme(name, description))
                     db.execute('INSERT INTO projects(id,name,description,root,created,updated,layout_version) VALUES(?,?,?,?,?,?,1)', (pid,name,str(description),str(root),now(),now()))
+                    db.execute('INSERT INTO project_management_state VALUES(?,?)', (pid, 'created'))
+                    project_management.register(db, {'id':pid,'root':str(root)}, 'README_项目.md', project_management.readme(name, description))
                     db.execute('INSERT INTO sources VALUES(?,?,?,?,?)', (uid(),pid,str(root),'references',0))
                     if folder_id is not None:
                         db.execute('INSERT INTO project_library_entries(project_id,folder_id) VALUES(?,?)',(pid,folder_id))
@@ -369,7 +382,7 @@ class Store:
         offset = max(0,min(10_000_000,int(offset)))
         if len(q)>1000:
             raise UserError('搜索内容过长。')
-        clauses=['i.project_id=?','i.removed=0']; args=[pid]
+        clauses=['i.project_id=?','i.removed=0',project_management.creative('i')]; args=[pid]
         if folder=='root':clauses.append('i.folder_id IS NULL')
         elif folder:
             with self.connection() as db:
@@ -409,7 +422,7 @@ class Store:
             meta_keys=('shot_number','duration','shot_size','camera','version','width','height')
             columns+=',json_object('+','.join("'"+k+"',json_extract(i.metadata,'$."+k+"')" for k in meta_keys)+') AS metadata'
             rows=db.execute('SELECT '+columns+sql+' ORDER BY '+ordering+' LIMIT ? OFFSET ?',[*args,limit,offset]).fetchall()
-            counts={r[0]:r[1] for r in db.execute('SELECT category,count(*) FROM items WHERE project_id=? AND removed=0 GROUP BY category',(pid,))}
+            counts={r[0]:r[1] for r in db.execute('SELECT category,count(*) FROM items WHERE project_id=? AND removed=0 AND '+project_management.creative()+' GROUP BY category',(pid,))}
         return {'items':[self.item_dict(r,brief=True) for r in rows],'total':total,'limit':limit,'offset':offset,
                 'categories':[{'key':k,'label':v[0],'count':counts.get(k,0)} for k,v in CATEGORIES.items()],
                 'elapsed_ms':round((time.perf_counter()-start)*1000,2)}
@@ -474,6 +487,9 @@ class Store:
         source_root=clean_path(source['path'])
         project=self.get_project(source['project_id'])
         paths=list(paths)
+        management_names={Path(p).name for p in paths if Path(p).parent==Path(project['root']) and Path(p).name in project_management.NAMES}
+        if management_names:
+            project_management.reconcile(self, project, management_names if source['is_file'] or assign_target or restore_removed else ())
         # Project-owned files have a physical classification; external references
         # keep their user-assigned logical classification.
         from .disk_layout import file_stamp, location, register_directory
@@ -622,12 +638,20 @@ class Store:
         return added,skipped
 
     def create_item(self,data):
+        # Serialize default-name allocation through indexing, including in-process
+        # concurrent requests. Exclusive file creation also covers another process.
+        with self.lock:
+            return self._create_item(data)
+
+    def _create_item(self,data):
         pid=data.get('project_id');category=data.get('category','scripts')
         if category not in CATEGORIES: raise UserError('请选择有效分类。')
         project=self.get_project(pid)
-        name=safe_name(data.get('name','未命名文档'))
         extension={'excalidraw':'.excalidraw','xmind':'.xmind'}.get(data.get('format'),'.md')
-        if name.lower().endswith(extension):name=name[:-len(extension)]
+        untitled='name' not in data
+        base={'.excalidraw':'未命名画板','.xmind':'未命名思维导图'}.get(extension,'未命名文档')
+        name=base if untitled else safe_name(data['name'])
+        if name.lower().endswith(extension):name=safe_name(name[:-len(extension)])
         if data.get('status','待开始') not in STATUSES:raise UserError('状态不存在。')
         if not isinstance(data.get('tags',[]),list) or len(data.get('tags',[]))>50:raise UserError('标签格式不正确。')
         if not isinstance(data.get('metadata',{}),dict) or len(json_text(data.get('metadata',{})))>131072:raise UserError('属性格式不正确。')
@@ -639,13 +663,29 @@ class Store:
         root=clean_path(project['root'])
         from .organize import Organize
         folder=Organize(self).folder_path(pid,category,data.get('folder_id'))
-        path=folder / (name+extension)
-        if path.exists():path=folder / (name+'_'+uid()[:6]+extension)
-        if extension=='.xmind':
-            from .xmind import create
-            with path.open('xb') as f:f.write(create(name))
-        else:
-            with path.open('x',encoding='utf-8',newline='') as f:f.write(content)
+        occupied=set();number=1
+        if untitled:
+            occupied={entry.name.casefold() for entry in folder.iterdir()}
+            with self.connection() as db:
+                occupied.update(Path(row[0]).name.casefold() for row in db.execute(
+                    'SELECT path FROM items WHERE project_id=?',(pid,)) if Path(row[0]).parent==folder)
+        while True:
+            if untitled:
+                while (name+extension).casefold() in occupied:
+                    number+=1;name=f'{base} {number}'
+            path=folder/(name+extension)
+            if not untitled and path.exists():path=folder/(name+'_'+uid()[:6]+extension)
+            if extension=='.xmind':
+                from .xmind import create
+                payload=create(name)
+            else:
+                payload=content.encode('utf-8')
+            try:
+                with path.open('xb') as handle:handle.write(payload)
+                break
+            except FileExistsError:
+                if not untitled:raise UserError('同名文件已出现，请刷新后重试。',409) from None
+                occupied.add(path.name.casefold())
         source=next(s for s in self.sources(pid) if s['path']==str(root))
         self.index_files(source,[path])
         with self.connection() as db:iid=db.execute('SELECT id FROM items WHERE project_id=? AND path=?',(pid,str(path))).fetchone()[0]
@@ -776,9 +816,12 @@ class Store:
                 return read_svg_content(opened)
         if fmt not in ('markdown','text','docx','excalidraw','xmind'):
             return {'format':'binary','content':'','etag':None,'editable':False}
-        limit=32*1024*1024 if fmt in ('docx','xmind') else TEXT_LIMIT
-        if path.stat().st_size>limit:raise UserError('文件较大，请使用系统编辑器打开。')
-        raw=path.read_bytes();etag=hashlib.sha256(raw).hexdigest()
+        limit=TEXT_READ_LIMIT if fmt in ('markdown','text') else 32*1024*1024 if fmt in ('docx','xmind') else TEXT_LIMIT
+        with path.open('rb') as opened:
+            if os.fstat(opened.fileno()).st_size>limit:raise UserError('文件超过阅读大小限制，请使用系统编辑器打开。',413)
+            raw=opened.read(limit+1)
+        if len(raw)>limit:raise UserError('文件超过阅读大小限制，请使用系统编辑器打开。',413)
+        etag=hashlib.sha256(raw).hexdigest()
         if fmt=='xmind':
             from .xmind import read
             return {**read(raw),'etag':etag}
@@ -792,7 +835,8 @@ class Store:
         if fmt=='excalidraw':
             from .canvas import validate
             validate(text)
-        return {'format':fmt,'content':text,'etag':etag,'editable':True,'encoding':encoding,'notice':'保存会先备份原文件；外部修改会触发冲突保护。'}
+        large=fmt in ('markdown','text') and len(raw)>TEXT_LIMIT
+        return {'format':fmt,'content':text,'etag':etag,'editable':not large,'encoding':encoding,'notice':LARGE_TEXT_NOTICE if large else '保存会先备份原文件；外部修改会触发冲突保护。'}
 
     def save_content(self,iid,data):
         with self.lock:
@@ -857,10 +901,13 @@ class Store:
             target=path.with_name(name+path.suffix)
             if target==path:return self.get_item(iid,True)
             if target.exists():raise UserError('同文件夹已有这个名称，请换一个名称。',409)
-            if os.name!='nt' and sys.platform!='darwin':raise UserError('当前平台不支持安全的原文件重命名。')
+            if os.name!='nt' and sys.platform!='darwin' and not sys.platform.startswith('linux'):raise UserError('当前平台不支持安全的原文件重命名。')
             rename = os.rename
             if sys.platform=='darwin':
                 from .macos import rename_exclusive
+                rename = rename_exclusive
+            elif sys.platform.startswith('linux'):
+                from .linux_fs import rename_exclusive
                 rename = rename_exclusive
             with self.connection() as db:
                 # BEGIN IMMEDIATE prevents app writers racing the filesystem rename.

@@ -11,7 +11,7 @@ from pathlib import Path
 import threading
 import time
 
-from .store import KINDS, TEXT_LIMIT, UserError, clean_path, decode_text, has_link, uid
+from .store import KINDS, TEXT_LIMIT, TEXT_READ_LIMIT, LARGE_TEXT_NOTICE, UserError, clean_path, decode_text, has_link, uid
 
 PREVIEW_KINDS = frozenset(('markdown','text','docx','excalidraw','xmind','pdf','image','svg','html','video','audio'))
 MAX_OPEN = 200
@@ -108,7 +108,7 @@ class ExternalPreviews:
                 content = read_svg_content(opened)
         if kind in EDIT_KINDS:
             with self.lock:
-                raw = self._read(iid, WORD_LIMIT if kind in ('docx','xmind') else TEXT_LIMIT)
+                raw = self._read(iid, TEXT_READ_LIMIT if kind in ('markdown','text') else WORD_LIMIT if kind in ('docx','xmind') else TEXT_LIMIT)
             writable = bool(path.stat().st_mode & stat_module.S_IWRITE)
             content.update(etag=hashlib.sha256(raw).hexdigest(), editable=writable,
                            notice=EDIT_NOTICE if writable else '文件为只读，请先修改文件权限或使用系统应用另存副本。')
@@ -118,6 +118,8 @@ class ExternalPreviews:
                 from .canvas import validate
                 validate(text)
             content.update(content=text,encoding=encoding)
+            if kind in ('markdown','text') and len(raw)>TEXT_LIMIT:
+                content.update(editable=False,notice=LARGE_TEXT_NOTICE)
         elif kind=='xmind':
             from .xmind import read
             preview=read(raw)

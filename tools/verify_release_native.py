@@ -151,6 +151,7 @@ def compile_harness(release_root: Path, sdk_package: Path, build_dir: Path, iden
         str(compiler), "/nologo", "/optimize+", "/platform:x64", "/utf8output",
         "/target:exe", f"/out:{output}", "/main:YingXu.Desktop.VideoFrameTests",
         "/reference:System.dll", "/reference:System.Core.dll", "/reference:System.Web.Extensions.dll",
+        "/reference:System.Xml.dll", "/reference:System.IO.Compression.dll",
         "/reference:System.Drawing.dll", "/reference:System.Windows.Forms.dll",
         f"/reference:{build_dir / 'Microsoft.Web.WebView2.Core.dll'}",
         f"/reference:{build_dir / 'Microsoft.Web.WebView2.WinForms.dll'}",
@@ -161,7 +162,7 @@ def compile_harness(release_root: Path, sdk_package: Path, build_dir: Path, iden
     ]
     for relative in (
         "desktop/Core.cs", "desktop/IsolatedStartup.cs", "desktop/Integration.cs",
-        "desktop/Capture.cs", "desktop/Program.cs", "desktop/QuickReader.cs",
+        "desktop/Capture.cs", "desktop/Program.cs", "desktop/QuickReader.cs", "desktop/QuickXMindDocument.cs",
         "desktop/QuickWindowChrome.cs", "desktop/QuickVideoResource.cs",
         "desktop/VideoFrameTests.cs",
     ):
@@ -194,7 +195,7 @@ def main() -> int:
         "YingXu.exe", "server.py", "launcher.pyw", "frontend/index.html",
         "desktop/brand.ico", "desktop/Core.cs", "desktop/IsolatedStartup.cs",
         "desktop/Integration.cs", "desktop/Capture.cs", "desktop/Program.cs",
-        "desktop/QuickReader.cs", "desktop/QuickWindowChrome.cs",
+        "desktop/QuickReader.cs", "desktop/QuickXMindDocument.cs", "desktop/QuickWindowChrome.cs",
         "desktop/QuickVideoResource.cs", "desktop/VideoFrameTests.cs",
         "yingxu/__init__.py",
     )

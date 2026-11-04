@@ -304,8 +304,11 @@ class VideoFrameTests(unittest.TestCase):
         with patch('yingxu.video_frames.sys.platform','darwin'):self.assertFalse(self.service.capability()['available'])
         with patch('yingxu.video_frames.sys.platform','win32'), patch('yingxu.video_frames.frame_tool_paths',return_value=(None,None)):
             self.assertFalse(self.service.capability()['available'])
-        with patch('yingxu.video_frames.frame_tool_paths',return_value=('locked-ffmpeg',None)):
+        with patch('yingxu.video_frames.sys.platform','win32'), patch('yingxu.video_frames.frame_tool_paths',return_value=('locked-ffmpeg',None)):
             self.assertFalse(self.service.capability()['available'])
+        with patch('yingxu.video_frames.sys.platform','win32'), patch('yingxu.video_frames.frame_tool_paths',return_value=('locked-ffmpeg','locked-ffprobe')), \
+                patch('yingxu.video_frames.image_support',return_value=True):
+            self.assertTrue(self.service.capability()['available'])
 
     def test_unicode_source_path_is_decoded_and_exported(self):
         source_dir=self.root/'素材 中文';source_dir.mkdir()

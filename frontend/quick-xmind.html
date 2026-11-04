@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>映序 · 思维导图快速阅览</title><style>/*XMIND_STYLE*/</style></head>
+<body>
+<header class="xmind-tools" aria-label="导图阅览工具">
+<label class="sheet-label" for="sheets">画布</label><select id="sheets" aria-label="选择画布" disabled></select>
+<div class="search-tools" role="search"><input id="query" type="search" maxlength="200" placeholder="查找全部画布" aria-label="查找全部画布的主题文字" autocomplete="off" spellcheck="false"><button id="previous" type="button" title="上一个匹配（Shift+Enter）" aria-label="上一个匹配" disabled>↑</button><button id="next" type="button" title="下一个匹配（Enter）" aria-label="下一个匹配" disabled>↓</button><output id="searchCount" aria-live="polite"></output></div>
+<button id="copy" type="button" disabled title="复制选中主题的文字（Ctrl+C）">复制文字</button>
+<details class="canvas-help"><summary>操作提示</summary><p>按住鼠标中键拖动画布；滚轮滚动，Ctrl＋滚轮缩放。点击主题可选中，文字可拖选复制；Ctrl＋F 查找全部画布。再次点击“操作提示”可收起说明。</p></details>
+</header>
+<p id="notice" class="notice">只读阅览 · 正在读取主题结构…</p>
+<main id="viewport" tabindex="0" aria-label="只读思维导图，可按住鼠标中键拖动或横向和纵向滚动"><div id="tree" role="tree" aria-label="主题结构"></div><p id="empty" hidden></p></main>
+<footer><span id="summary"></span><span id="status" role="status" aria-live="polite"></span></footer>
+<script>/*XMIND_SCRIPTS*/</script></body></html>

@@ -295,7 +295,7 @@ namespace YingXu.Desktop
         }
     }
 
-    internal sealed class StudioWindow : Form
+    internal sealed class StudioWindow : QuickWindowChrome
     {
         private WebView2 web;
         private readonly StartupSurface loading;
@@ -314,6 +314,7 @@ namespace YingXu.Desktop
         private readonly Queue<string[]> pendingFiles = new Queue<string[]>();
         private readonly HashSet<string[]> workspaceRequests = new HashSet<string[]>();
         private readonly Dictionary<string[],VideoPlayback> readerPlayback = new Dictionary<string[],VideoPlayback>();
+        private readonly Queue<Tuple<string,string,VideoPlayback>> registeredVideoReturns = new Queue<Tuple<string,string,VideoPlayback>>();
         private bool pageReady;
         private bool closeToTray = true;
         private bool exitApproved;
@@ -333,10 +334,11 @@ namespace YingXu.Desktop
         private bool captureRecording;
         private int settingsRevision;
         private bool showAfterCapture;
-        private bool playerFullScreen;
-        private Rectangle playerRestoreBounds;
-        private FormWindowState playerRestoreState;
-        private Size playerMinimumSize;
+        internal Func<string,VideoPlayback,string,string,Task> OpenQuickVideo;
+        private string quickVideoRequest;
+        private int quickVideoEpoch;
+        private bool quickVideoOpening;
+        private readonly System.Windows.Forms.Timer quickVideoTimer;
 
         internal StudioWindow(bool initialize = true, Func<bool> failedExitConfirmation = null, bool routed = false)
         {
@@ -345,6 +347,13 @@ namespace YingXu.Desktop
                 "工作台页面已失去响应，无法完成页面保存。已落盘的草稿会保留，尚未保存的内容可能丢失。\n\n仍要退出映序吗？",
                 "映序 · 确认退出",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2) == DialogResult.Yes);
             Text = "映序 · 视频创作工作台";
+            SetCaptionEntry(true);
+            StudioButton.Click+=delegate { RequestQuickVideo(); };
+            quickVideoTimer=new System.Windows.Forms.Timer{Interval=15000};
+            quickVideoTimer.Tick+=delegate {
+                quickVideoTimer.Stop();quickVideoRequest=null;StudioButton.Enabled=true;
+                Notice("快速播放请求未收到响应，请重新点击。",true);
+            };
             BackColor = Color.White;
             ForeColor = Color.FromArgb(40, 50, 45);
             Font = new Font("Microsoft YaHei UI", 10F);
@@ -376,6 +385,7 @@ namespace YingXu.Desktop
             zoomStatus.Click+=delegate { if(web!=null&&!web.IsDisposed&&web.CoreWebView2!=null){web.ZoomFactor=1.0;UpdateZoomStatus();} };
             bar.Items.Add(zoomStatus);
             Controls.Add(bar);
+            FinishCaptionLayout();
             if(Program.Isolated==null)RestoreWindow();
             else { ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;Location=new Point(SystemInformation.VirtualScreen.Left-Width-128,SystemInformation.VirtualScreen.Top-Height-128);closeToTray=false; }
             if (!routed && Program.InitialFiles != null && Program.InitialFiles.Length != 0) pendingFiles.Enqueue(Program.InitialFiles);
@@ -477,7 +487,7 @@ namespace YingXu.Desktop
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { if (capture != null) capture.Dispose(); if (captureHotkey != null) captureHotkey.Dispose(); }
+            if (disposing) { if(quickVideoTimer!=null)quickVideoTimer.Dispose();if (capture != null) capture.Dispose(); if (captureHotkey != null) captureHotkey.Dispose(); }
             base.Dispose(disposing);
         }
         private bool PostCapture(object message)
@@ -500,22 +510,42 @@ namespace YingXu.Desktop
                 registered=captureHotkey.Registered,recording=captureRecording,error=error});
             if(error!=null) CaptureNotice(error,true);
         }
-        private void SetPlayerFullScreen(bool enabled)
+        internal override void SetPlayerFullScreen(bool enabled)
         {
-            if(playerFullScreen==enabled || IsDisposed)return;
-            SuspendLayout();
-            if(enabled) {
-                playerRestoreState=WindowState;playerRestoreBounds=WindowState==FormWindowState.Normal?Bounds:RestoreBounds;playerMinimumSize=MinimumSize;
-                Rectangle monitor=Screen.FromHandle(Handle).Bounds;
-                playerFullScreen=true;MinimumSize=Size.Empty;WindowState=FormWindowState.Normal;FormBorderStyle=FormBorderStyle.None;
-                foreach(Control child in Controls)if(child is StatusStrip)child.Hide();
-                Bounds=monitor;
-            } else {
-                playerFullScreen=false;WindowState=FormWindowState.Normal;FormBorderStyle=FormBorderStyle.Sizable;MinimumSize=playerMinimumSize;Bounds=playerRestoreBounds;
-                foreach(Control child in Controls)if(child is StatusStrip)child.Show();
-                WindowState=playerRestoreState==FormWindowState.Maximized?FormWindowState.Maximized:FormWindowState.Normal;
+            if(IsDisposed || closing.IsCancellationRequested)return;
+            base.SetPlayerFullScreen(enabled);
+            foreach(Control child in Controls)if(child is StatusStrip)child.Visible=!enabled;
+        }
+
+        private void RequestQuickVideo()
+        {
+            if(Program.Isolated!=null || Program.IncrementalInstalling || closing.IsCancellationRequested || quickVideoOpening || quickVideoRequest!=null)return;
+            if(!pageReady || pageFailed || web==null || web.CoreWebView2==null || !QuickVideoBridge.IsStudioPage(web.CoreWebView2.Source)) {
+                Notice("工作台尚未就绪，请稍后打开快速播放。",true);return;
             }
-            ResumeLayout(true);
+            quickVideoRequest=Guid.NewGuid().ToString("N");StudioButton.Enabled=false;quickVideoTimer.Start();
+            Post(new{action="quick-video-request",requestId=quickVideoRequest});
+        }
+        private async void CompleteQuickVideo(string request,string kind,string id,VideoPlayback playback,int epoch)
+        {
+            quickVideoOpening=true;
+            try {
+                if(OpenQuickVideo==null)throw new InvalidOperationException("当前桌面宿主未提供快速播放，请重新启动映序。");
+                string path;
+                if(kind==null) {
+                    using(var dialog=new OpenFileDialog{Title="快速播放视频",Multiselect=false,Filter="视频文件|*.mp4;*.m4v;*.mov;*.webm;*.mkv;*.avi"}) {
+                        if(dialog.ShowDialog(this)!=DialogResult.OK) { Post(new{action="quick-video-result",requestId=request,ok=false});return; }
+                        path=Hub.ResolveOpenedFilePath(dialog.FileName);
+                    }
+                } else path=await Task.Run(()=>QuickVideoBridge.Resolve(kind,id));
+                if(IsDisposed || closing.IsCancellationRequested || epoch!=quickVideoEpoch || Program.IncrementalInstalling)return;
+                await OpenQuickVideo(path,playback,kind,id);
+                if(!IsDisposed && !closing.IsCancellationRequested && epoch==quickVideoEpoch)
+                    Post(new{action="quick-video-result",requestId=request,ok=true});
+            } catch(Exception error) {
+                if(!IsDisposed && !closing.IsCancellationRequested && epoch==quickVideoEpoch)
+                    Post(new{action="quick-video-result",requestId=request,ok=false,error=error.Message});
+            } finally { quickVideoOpening=false;if(!IsDisposed)StudioButton.Enabled=true; }
         }
 
         private void UpdateZoomStatus()
@@ -602,6 +632,11 @@ namespace YingXu.Desktop
                     }
                     catch (Exception error) { readerPlayback.Remove(paths);Notice("文件未能打开：" + error.Message,true); }
                 }
+                while(pageReady && registeredVideoReturns.Count!=0 && !closing.IsCancellationRequested) {
+                    var request=registeredVideoReturns.Peek();
+                    Post(new{action="quick-video-return",source=request.Item1,id=request.Item2,playback=request.Item3});
+                    if(pageReady)registeredVideoReturns.Dequeue();
+                }
             }
             finally { openingFiles = false; }
         }
@@ -611,6 +646,16 @@ namespace YingXu.Desktop
             BringToUser();
             if (paths.Length != 0) { pendingFiles.Enqueue(paths); if(fullWorkspace)workspaceRequests.Add(paths); if(playback!=null && paths.Length==1)readerPlayback[paths]=playback; }
             DrainFiles();
+        }
+
+        internal void OpenRegisteredVideo(string source,string id,VideoPlayback playback)
+        {
+            QuickVideoBridge.ValidateReturnIdentity(source,id);
+            if(source==null || playback==null)throw new InvalidDataException("缺少返回工作台的视频状态。");
+            if(Program.IncrementalInstalling || closing.IsCancellationRequested)throw new IOException("映序正在退出或准备更新。");
+            if(registeredVideoReturns.Count>=32)throw new InvalidOperationException("等待返回的视频过多，请稍后重试。");
+            registeredVideoReturns.Enqueue(Tuple.Create(source,id,playback));
+            BringToUser();DrainFiles();
         }
 
         private void ChooseFiles()
@@ -660,6 +705,17 @@ namespace YingXu.Desktop
             string action = (string)value;
             if(Program.Isolated!=null){if(action=="desktop-ready" && message.Count==1){pageReady=true;loaded=true;ObserveIsolatedReady();}return true;}
             if (Program.IncrementalInstalling) return true;
+            if(action=="open-quick-video" || action=="quick-video-unavailable")
+            {
+                if(!pageReady || pageFailed || web==null || web.CoreWebView2==null || quickVideoRequest==null || quickVideoOpening ||
+                    !QuickVideoBridge.IsStudioPage(source) || !QuickVideoBridge.IsStudioPage(web.CoreWebView2.Source))return false;
+                string kind=null,id=null;VideoPlayback playback=null;object request;
+                if(action=="open-quick-video") {
+                    if(!QuickVideoBridge.TryRead(source,web.CoreWebView2.Source,quickVideoRequest,message,out kind,out id,out playback))return false;
+                } else if(message.Count!=2 || !message.TryGetValue("requestId",out request) || (request as string)!=quickVideoRequest)return false;
+                string pending=quickVideoRequest;quickVideoRequest=null;quickVideoTimer.Stop();
+                CompleteQuickVideo(pending,kind,id,playback,quickVideoEpoch);return true;
+            }
             if(action=="install-update")
             {
                 object plan;
@@ -905,7 +961,7 @@ namespace YingXu.Desktop
             core.Settings.IsGeneralAutofillEnabled = false;
             core.WebMessageReceived += ReceiveDragRequest;
             core.ContainsFullScreenElementChanged+=delegate { SetPlayerFullScreen(core.ContainsFullScreenElement); };
-            if(Program.Isolated==null)await core.AddScriptToExecuteOnDocumentCreatedAsync("window.yingxuNativeStartup = true; window.yingxuDesktopDrag = true; window.yingxuDesktopDropPaths = true; window.yingxuDesktopFocus = true; window.yingxuDesktopOpenFolder = true; window.yingxuDesktopOpenWebUrl = true; window.yingxuCaptureHotkeyRecorder = true; window.yingxuDesktopIncrementalUpdate = true;");
+            if(Program.Isolated==null)await core.AddScriptToExecuteOnDocumentCreatedAsync("window.yingxuNativeStartup = true; window.yingxuDesktopDrag = true; window.yingxuDesktopDropPaths = true; window.yingxuDesktopFocus = true; window.yingxuDesktopOpenFolder = true; window.yingxuDesktopOpenWebUrl = true; window.yingxuCaptureHotkeyRecorder = true; window.yingxuDesktopIncrementalUpdate = true; window.yingxuDesktopQuickVideo = true;");
             else {
                 await core.AddScriptToExecuteOnDocumentCreatedAsync("window.yingxuNativeStartup=true;window.yingxuDesktopDrag=false;window.yingxuDesktopDropPaths=false;window.yingxuDesktopFocus=false;window.yingxuDesktopOpenFolder=false;window.yingxuDesktopOpenWebUrl=false;window.yingxuCaptureHotkeyRecorder=false;window.yingxuDesktopIncrementalUpdate=false;");
                 core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
@@ -918,7 +974,7 @@ namespace YingXu.Desktop
             }
             core.NavigationStarting += delegate(object sender, CoreWebView2NavigationStartingEventArgs e)
             {
-                if (Hub.IsLocalPage(e.Uri, Hub.Url)) { pageReady = false; if(captureRecording) {captureRecording=false;ApplyCaptureHotkey();} return; }
+                if (Hub.IsLocalPage(e.Uri, Hub.Url)) { pageReady = false;quickVideoEpoch++;quickVideoRequest=null;quickVideoTimer.Stop();StudioButton.Enabled=!quickVideoOpening;SetPlayerFullScreen(false);if(captureRecording) {captureRecording=false;ApplyCaptureHotkey();} return; }
                 e.Cancel = true;
                 status.Text = "已阻止打开外部地址；映序只显示本地创作工作台。";
             };
@@ -953,6 +1009,7 @@ namespace YingXu.Desktop
                 }
                 loading.Visible = false;
                 web.BringToFront();
+                FinishCaptionLayout();
                 if (!loaded)
                 {
                     loaded = true;
@@ -968,6 +1025,7 @@ namespace YingXu.Desktop
         {
             if(Program.Isolated!=null){FinishIsolated(true,"page_failed");return;}
             pageFailed = true; pageReady = false;
+            quickVideoEpoch++;quickVideoRequest=null;quickVideoTimer.Stop();StudioButton.Enabled=true;SetPlayerFullScreen(false);
             exitTimer.Stop(); exitRequest = null;
             if (web != null) web.Visible = false;
             loading.Visible = true;
@@ -1145,9 +1203,9 @@ namespace YingXu.Desktop
             tray.Visible = false; tray.ContextMenuStrip.Dispose(); tray.Dispose();
             try
             {
-                Rectangle bounds = playerFullScreen ? playerRestoreBounds : WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+                Rectangle bounds = WindowBoundsBeforeFullScreen;
                 var state = new WindowStateRecord { X = bounds.X, Y = bounds.Y, Width = bounds.Width, Height = bounds.Height,
-                    Maximized = (playerFullScreen ? playerRestoreState : WindowState) == FormWindowState.Maximized };
+                    Maximized = WindowStateBeforeFullScreen == FormWindowState.Maximized };
                 File.WriteAllText(Path.Combine(Hub.Cache, "window.json"), new JavaScriptSerializer().Serialize(state), Encoding.UTF8);
             }
             catch { }

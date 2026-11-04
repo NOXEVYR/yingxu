@@ -3,12 +3,13 @@ import importlib.machinery
 import importlib.util
 import hashlib
 import json
+from unittest.mock import Mock, patch
 import os
 import sys
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from yingxu import __version__, runtime
 from tools.prepare_runtime import prepare_ffmpeg
@@ -17,7 +18,7 @@ from tools.prepare_runtime import prepare_ffmpeg
 class RuntimeTests(unittest.TestCase):
     @staticmethod
     def write_frame_runtime(root):
-        lock = {'ffmpeg': {'url': 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.1-essentials_build.zip',
+        lock = {'ffmpeg': {'url': 'https://github.com/GyanD/codexffmpeg/releases/download/9.0.1/ffmpeg-9.0.1-essentials_build.zip',
                            'file': 'ffmpeg.zip', 'bytes': 123, 'sha256': 'a' * 64}}
         (root / 'tools').mkdir(parents=True)
         (root / 'tools' / 'runtime-lock.json').write_text(json.dumps(lock), encoding='utf-8')
@@ -89,7 +90,7 @@ class RuntimeTests(unittest.TestCase):
                 for name, data in (('ffmpeg.exe', b'ffmpeg'), ('ffprobe.exe', b'ffprobe'), ('ffplay.exe', b'ffplay')):
                     source.writestr('ffmpeg-9.0.1-essentials_build/bin/' + name, data)
             extraction, target = root / 'expanded', root / 'runtime' / 'ffmpeg'
-            entry = {'url': 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.1-essentials_build.zip'}
+            entry = {'url': 'https://github.com/GyanD/codexffmpeg/releases/download/9.0.1/ffmpeg-9.0.1-essentials_build.zip'}
             def version_result(command, **kwargs):
                 tool = Path(command[0]).name.removesuffix('.exe')
                 return Mock(stdout=f'{tool} version 9.0.1-full_build source\n')
@@ -118,7 +119,7 @@ class RuntimeTests(unittest.TestCase):
                 with patch('tools.prepare_runtime.subprocess.run', side_effect=version_result):
                     with self.assertRaises(ValueError):
                         prepare_ffmpeg(archive, root / 'expanded', root / 'runtime' / 'ffmpeg',
-                            {'url': 'https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.0.1-essentials_build.zip'})
+                            {'url': 'https://github.com/GyanD/codexffmpeg/releases/download/9.0.1/ffmpeg-9.0.1-essentials_build.zip'})
 
     @unittest.skipUnless(os.name == 'nt', 'Windows short paths')
     def test_short_path_is_normalized_at_import_boundary(self):

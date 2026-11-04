@@ -329,6 +329,11 @@ namespace YingXu.Desktop
                 OpenInbox.Send(identity,new string[0]);
                 Check(received.Length == 0,"single-instance inbox accepts activation without files");
             }
+            if (Environment.GetEnvironmentVariable("YINGXU_TEST_SKIP_REGISTRY") == "1")
+            {
+                Console.WriteLine("SKIP disposable HKCU OpenWith registration fixture: registry writes excluded from this acceptance scope");
+                return;
+            }
             string testKey = @"Software\YingXu-DesktopTests-" + Guid.NewGuid().ToString("N");
             try
             {

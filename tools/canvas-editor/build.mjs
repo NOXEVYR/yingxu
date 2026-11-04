@@ -2,6 +2,7 @@ import {build} from 'esbuild';
 import {mkdir,cp,writeFile,readFile,readdir,rm,rename,lstat} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {localFontFallback} from './font-url-plugin.mjs';
+import {selectionContrast} from './selection-contrast-plugin.mjs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 const buildRoot=path.dirname(fileURLToPath(import.meta.url));
@@ -15,17 +16,20 @@ async function removeGenerated(folder,expected) {
 await removeGenerated(output,path.join(buildRoot,'.canvas-build'));
 await mkdir(output,{recursive:true});
 let fontFallbacks=0;
+let selectionStrokes=0;
 const localFonts={name:'yingxu-local-fonts',setup(builder){builder.onLoad({filter:/\.js$/},async args=>{
   if(!args.path.replaceAll('\\','/').includes('/@excalidraw/excalidraw/dist/prod/'))return;
   const input=await readFile(args.path,'utf8');
-  if(!input.includes('ASSETS_FALLBACK_URL'))return;
-  const result=localFontFallback(input);fontFallbacks+=result.replacements;
-  return {contents:result.contents,loader:'js'};
+  let contents=input;
+  if(input.includes('ASSETS_FALLBACK_URL')){const result=localFontFallback(contents);fontFallbacks+=result.replacements;contents=result.contents;}
+  const selection=selectionContrast(contents);selectionStrokes+=selection.replacements;
+  return {contents:selection.contents,loader:'js'};
 });}};
 await build({plugins:[localFonts],entryPoints:['entry.jsx'],bundle:true,splitting:true,format:'esm',outdir:output,minify:true,conditions:['production'],define:{'process.env.NODE_ENV':'"production"'},loader:{'.woff2':'file','.woff':'file','.ttf':'file'},metafile:true,legalComments:'external'});
 if(fontFallbacks!==1)throw new Error('Pinned Excalidraw font fallback changed; inspect before rebuilding');
+if(selectionStrokes!==3)throw new Error('Pinned Excalidraw selection renderer changed; inspect before rebuilding');
 await cp('node_modules/@excalidraw/excalidraw/dist/prod/fonts',path.join(output,'fonts'),{recursive:true});
-await writeFile(path.join(output,'index.html'),'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>映序画板</title><link rel="stylesheet" href="/canvas/entry.css"><link rel="stylesheet" href="/canvas/host.css"><div id="root"></div><script src="/canvas/local-assets.js"></script><script type="module" src="/canvas/entry.js"></script></html>');
+await writeFile(path.join(output,'index.html'),'<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>映序画板</title><link rel="stylesheet" href="/canvas/entry.css"><link rel="stylesheet" href="/canvas/host.css"><link rel="stylesheet" href="/selection-contrast.css"><div id="root"></div><script src="/canvas/local-assets.js"></script><script type="module" src="/canvas/entry.js"></script></html>');
 await build({entryPoints:['local-assets.js'],bundle:true,format:'iife',outfile:path.join(output,'local-assets.js'),minify:true});
 await cp('host.css',path.join(output,'host.css'));
 const manifest=[];

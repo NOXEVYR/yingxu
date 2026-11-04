@@ -45,3 +45,9 @@
 
 [data-library-folder-tools]{display:flex;flex-wrap:wrap;gap:4px}
 [data-library-folder-tools][hidden]{display:none}
+/* Visible, reversible actions belong to each project / canvas card. */
+.project-library-toolbar{flex-wrap:wrap}.project-library-search{min-width:160px}
+[data-library-trash]:hover{color:var(--danger)}
+.canvas-card-actions{position:absolute;top:8px;right:8px;z-index:3;display:flex;gap:3px;padding:2px;border:1px solid var(--line);border-radius:7px;background:var(--bg)}
+.canvas-card-actions .resource-more-button{position:static;opacity:1}.canvas-card-actions>.icon-button{width:28px;height:28px;background:transparent}
+.resource-row>.canvas-card-actions{position:static;margin-left:auto;flex:none}.canvas-card-actions [data-canvas-trash]:hover{color:var(--danger)}

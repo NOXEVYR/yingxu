@@ -16,9 +16,16 @@ from yingxu import macos, __version__, __mac_preview__
 
 
 class MacAdaptersTests(unittest.TestCase):
+    def test_mac_build_rejects_stale_preview_version(self):
+        from macos.build import require_matching_preview
+        require_matching_preview('0.4.44-mac.1', '0.4.44')
+        for stale in ('0.4.43-mac.1', '0.4.44-mac.0', '0.4.44-mac.1-extra'):
+            with self.subTest(preview=stale), self.assertRaises(ValueError):
+                require_matching_preview(stale, '0.4.44')
+
     def test_preview_and_close_drains_all_workers_in_order_once(self):
         self.assertEqual(PREVIEW, __mac_preview__)
-        self.assertTrue(PREVIEW.startswith(__version__ + '-mac.'))
+        self.assertRegex(PREVIEW, r'^\d+\.\d+\.\d+-mac\.[1-9]\d*$')
         app=Application.__new__(Application)
         app._close_lock=threading.Lock();app._closed=False
         events=[]

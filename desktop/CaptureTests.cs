@@ -133,6 +133,69 @@ namespace YingXu.Desktop
             });
             try{var result=await Task.Run(()=>DesktopApi.UploadCapture(png,Project));await server;Check(result is Dictionary<string,object>,"upload returns the resource metadata directly");}finally{listener.Stop();}
         }
+        private static void CrosshairContrast()
+        {
+            foreach(float scale in new[]{0.5f,1f,1.25f,1.5f,2f,2.5f,3f})
+            using(var cursor=new CaptureCrosshair(scale))
+            {
+                float bounded=Math.Max(1,Math.Min(2.5f,scale));
+                int center=(int)Math.Round(15*bounded),size=center*2+1;
+                CursorBitmapInfo native;
+                Check(GetIconInfo(cursor.Value.Handle,out native),"native cursor information is readable");
+                try
+                {
+                    NativeBitmap mask;
+                    Check(!native.IsIcon&&native.X==(uint)center&&native.Y==(uint)center,"native cursor hotspot matches the physical bitmap center");
+                    Check(native.Color==IntPtr.Zero&&GetObjectW(native.Mask,Marshal.SizeOf(typeof(NativeBitmap)),out mask)!=0,"native cursor uses a readable monochrome mask");
+                    Check(GetObjectW(native.Mask,Marshal.SizeOf(typeof(NativeBitmap)),out mask)!=0&&mask.Width==size&&mask.Height==size*2&&mask.Planes==1&&mask.BitsPerPixel==1,"native physical cursor size and stacked AND/XOR mask match bounded DPI "+scale);
+                }
+                finally
+                {
+                    if(native.Mask!=IntPtr.Zero)DeleteObject(native.Mask);
+                    if(native.Color!=IntPtr.Zero)DeleteObject(native.Color);
+                }
+                Check(cursor.Value.HotSpot==new Point(center,center),"crosshair hot spot stays at its center at scale "+scale);
+                foreach(Color backdrop in new[]{Color.White,Color.Black,Color.Gray})
+                using(var image=new Bitmap(120,120))
+                {
+                    using(var graphics=Graphics.FromImage(image))
+                    {
+                        graphics.Clear(backdrop);
+                        // Zero dimensions without DI_DEFAULTSIZE draw the native resource size.
+                        IntPtr dc=graphics.GetHdc();
+                        try {Check(DrawIconEx(dc,10,10,cursor.Value.Handle,0,0,0,IntPtr.Zero,3),"native cursor draws at resource dimensions");}
+                        finally {graphics.ReleaseHdc(dc);}
+                        CaptureCrosshair.DrawBorder(graphics,new Rectangle(10,90,90,20),bounded);
+                    }
+                    bool black=false,white=false;
+                    for(int y=10;y<10+center*2+1;y++)for(int x=10;x<10+center*2+1;x++)
+                    {
+                        Color pixel=image.GetPixel(x,y);black|=pixel.ToArgb()==Color.Black.ToArgb();white|=pixel.ToArgb()==Color.White.ToArgb();
+                    }
+                    Check(black&&white,"native cursor retains black and white pixels at scale "+scale);
+                    Check(image.GetPixel(10,10).ToArgb()==backdrop.ToArgb(),"cursor corner remains transparent without a backing plate");
+                    Check(image.GetPixel(50,90).ToArgb()==Color.White.ToArgb()&&image.GetPixel(50,90-(int)Math.Round(bounded)).ToArgb()==Color.Black.ToArgb(),"selection boundary has two contrasting layers");
+                }
+                cursor.Dispose();cursor.Dispose();
+                Check(cursor.Value==null,"repeated cursor disposal clears the wrapper without throwing");
+            }
+        }
+        [StructLayout(LayoutKind.Sequential)] private struct CursorBitmapInfo
+        {
+            [MarshalAs(UnmanagedType.Bool)] internal bool IsIcon;
+            internal uint X,Y;
+            internal IntPtr Mask,Color;
+        }
+        [StructLayout(LayoutKind.Sequential)] private struct NativeBitmap
+        {
+            internal int Type,Width,Height,WidthBytes;
+            internal ushort Planes,BitsPerPixel;
+            internal IntPtr Bits;
+        }
+        [DllImport("user32.dll",SetLastError=true)] private static extern bool GetIconInfo(IntPtr cursor,out CursorBitmapInfo info);
+        [DllImport("gdi32.dll",ExactSpelling=true)] private static extern int GetObjectW(IntPtr bitmap,int bytes,out NativeBitmap value);
+        [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr bitmap);
+        [DllImport("user32.dll",SetLastError=true)] private static extern bool DrawIconEx(IntPtr dc,int x,int y,IntPtr cursor,int width,int height,uint step,IntPtr brush,uint flags);
         private static void SelectorEvents()
         {
             Action<CaptureSelector,string,object> fire=(form,method,args)=>typeof(CaptureSelector).GetMethod(method,BindingFlags.Instance|BindingFlags.NonPublic).Invoke(form,new[]{args});
@@ -606,7 +669,7 @@ namespace YingXu.Desktop
                 Uri url;if(!Uri.TryCreate(args[1],UriKind.Absolute,out url)||url.Scheme!="http"||url.Host!="127.0.0.1")throw new ArgumentException("Fixture must use loopback HTTP");
                 Hub.Url=url.AbsoluteUri;using(var image=Picture(128,64))Console.WriteLine(Json.Serialize(DesktopApi.UploadCapture(CapturePlatform.Encode(image),args[2])));return 0;
             }
-            GeometryAndHotkeys();SelectorEvents();BackgroundPaintRegression();Workflow().GetAwaiter().GetResult();AnnotationWorkflow().GetAwaiter().GetResult();ExtendedAnnotation(args.Length==2&&args[0]=="--preview"?args[1]:null);UploadProtocol().GetAwaiter().GetResult();
+            GeometryAndHotkeys();CrosshairContrast();SelectorEvents();BackgroundPaintRegression();Workflow().GetAwaiter().GetResult();AnnotationWorkflow().GetAwaiter().GetResult();ExtendedAnnotation(args.Length==2&&args[0]=="--preview"?args[1]:null);UploadProtocol().GetAwaiter().GetResult();
             var timer=Stopwatch.StartNew();long bytes;
             using(var image=Picture(3840,2160)){using(var region=CapturePlatform.Crop(image,new Rectangle(100,100,1920,1080)))bytes=CapturePlatform.Encode(region).Length;}
             Console.WriteLine("synthetic_4k_crop_png_ms="+timer.ElapsedMilliseconds+" png_bytes="+bytes+" full_frame_bytes="+(3840L*2160*4));

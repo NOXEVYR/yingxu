@@ -141,6 +141,10 @@ class SettingsExternalTests(unittest.TestCase):
 
     def test_large_text_is_bounded_and_binary_media_does_not_read_body_for_metadata(self):
         path=self.file('huge.txt',b'x'*(2*1024*1024+1)); entry=self.external.open({'paths':[str(path)]})['entries'][0]
+        detail=self.external.detail(entry['id'])
+        self.assertEqual(len(detail['content']['content']),2*1024*1024+1)
+        self.assertFalse(detail['content']['editable'])
+        with path.open('r+b') as handle:handle.truncate(32*1024*1024+1)
         with self.assertRaises(UserError): self.external.detail(entry['id'])
         media=self.file('video.mp4',b'0123456789'); entry=self.external.open({'paths':[str(media)]})['entries'][0]
         with patch.object(Path,'read_bytes',side_effect=AssertionError('no metadata content read')):

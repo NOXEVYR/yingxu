@@ -176,7 +176,12 @@ class NativeIdentityTests(unittest.TestCase):
              patch.object(build.subprocess, 'run', side_effect=run), patch.object(sys, 'argv', arguments), redirect_stdout(io.StringIO()):
             build.main()
         compiles = [command for command in commands if any(item.startswith('/out:') for item in command)]
-        self.assertEqual(8, len(compiles))
+        self.assertEqual(9, len(compiles))
+        xmind_compiles = [command for command in compiles
+                          if '/main:YingXu.Desktop.QuickXMindTests' in command]
+        self.assertEqual(1, len(xmind_compiles))
+        self.assertTrue(any(value.endswith('QuickXMindDocument.cs')
+                            for value in xmind_compiles[0]))
         self.assertEqual('future.99', json.loads(record.read_text())['build_revision'])
         self.assertEqual('1.2.4', json.loads(record.read_text())['version'])
 

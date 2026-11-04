@@ -452,6 +452,74 @@ namespace YingXu.Desktop
             e.Graphics.Restore(original);
         }
     }
+    // Owned monochrome cursor: AND=1/XOR=0 is transparent, not an opaque plate.
+    // Raster dimensions are physical monitor pixels; input coordinates are untouched.
+    internal sealed class CaptureCrosshair : IDisposable
+    {
+        private IntPtr handle;
+        internal Cursor Value { get; private set; }
+        internal CaptureCrosshair(float scale)
+        {
+            scale=Math.Max(1,Math.Min(2.5f,scale));
+            int center=(int)Math.Round(15*scale),size=center*2+1;
+            int radius=(int)Math.Round(11*scale),halo=Math.Max(1,(int)Math.Round(scale));
+            int coreHalf=(int)Math.Floor(scale/2),stride=((size+15)/16)*2;
+            var bits=new byte[stride*size*2];
+            for(int y=0;y<size;y++)for(int x=0;x<size;x++)
+            {
+                int dx=Math.Abs(x-center),dy=Math.Abs(y-center);
+                bool ink=(dy<=coreHalf+halo&&dx<=radius)||(dx<=coreHalf+halo&&dy<=radius);
+                bool white=(dy<=coreHalf&&dx<=radius-halo)||(dx<=coreHalf&&dy<=radius-halo);
+                byte bit=(byte)(0x80>>(x%8));int offset=y*stride+x/8;
+                if(!ink)bits[offset]|=bit;
+                if(white)bits[stride*size+offset]|=bit;
+            }
+            IntPtr mask=CreateBitmap(size,size*2,1,1,bits);
+            if(mask==IntPtr.Zero)throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            try
+            {
+                var info=new IconInfo {IsIcon=false,X=(uint)center,Y=(uint)center,Mask=mask,Color=IntPtr.Zero};
+                handle=CreateIconIndirect(ref info);
+                if(handle==IntPtr.Zero)throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                try {Value=new Cursor(handle);}
+                catch {DestroyIcon(handle);handle=IntPtr.Zero;throw;}
+            }
+            finally {DeleteObject(mask);}
+        }
+        public void Dispose()
+        {
+            // Cursor(IntPtr) does not own the supplied native handle.
+            var value=Value;Value=null;
+            try {if(value!=null)value.Dispose();}
+            finally {if(handle!=IntPtr.Zero){IntPtr owned=handle;handle=IntPtr.Zero;DestroyIcon(owned);}}
+        }
+        [StructLayout(LayoutKind.Sequential)] private struct IconInfo
+        {
+            [MarshalAs(UnmanagedType.Bool)] internal bool IsIcon;
+            internal uint X,Y;
+            internal IntPtr Mask,Color;
+        }
+        [DllImport("gdi32.dll",SetLastError=true)] private static extern IntPtr CreateBitmap(int width,int height,uint planes,uint bitsPerPixel,byte[] bits);
+        [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr value);
+        [DllImport("user32.dll",SetLastError=true)] private static extern IntPtr CreateIconIndirect(ref IconInfo info);
+        [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr value);
+        internal static void DrawBorder(Graphics graphics,Rectangle area,float scale)
+        {
+            var saved=graphics.Save();
+            try
+            {
+                graphics.SmoothingMode=SmoothingMode.None;
+                float core=Math.Max(1,(float)Math.Round(scale));
+                using(var outside=new Pen(Color.Black,core+2*Math.Max(1,(float)Math.Round(scale))))
+                using(var inside=new Pen(Color.White,core))
+                {
+                    graphics.DrawRectangle(outside,area.X,area.Y,area.Width-1,area.Height-1);
+                    graphics.DrawRectangle(inside,area.X,area.Y,area.Width-1,area.Height-1);
+                }
+            }
+            finally {graphics.Restore(saved);}
+        }
+    }
     internal sealed class CaptureSelector : Form
     {
         private readonly Bitmap screen;
@@ -470,6 +538,7 @@ namespace YingXu.Desktop
         private bool selecting;
         private bool shiftHeld;
         private readonly float uiScale;
+        private readonly CaptureCrosshair crosshair;
         internal bool PinRequested { get; private set; }
         internal bool Annotating { get; private set; }
         internal string DrawingTool = "pen";
@@ -486,7 +555,7 @@ namespace YingXu.Desktop
             // the frozen bitmap and selected output retain their original pixels.
             int layoutWidth=Math.Max(1,ClientSize.Width),layoutHeight=Math.Max(1,ClientSize.Height);
             uiScale=Math.Max(1,Math.Min(Math.Min(2.5f,scale),Math.Min(layoutWidth/320f,layoutHeight/240f)));
-            DoubleBuffered=true; KeyPreview=true; Cursor=Cursors.Cross; Text="映序截图 · 拖动选择区域，Esc 取消";
+            DoubleBuffered=true; KeyPreview=true; Text="映序截图 · 拖动选择区域，Esc 取消";
             toolbar=new CaptureToolbar { UiScale=uiScale,Visible=false,Size=new Size(Math.Min(660,layoutWidth),70),WrapContents=true,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,MaximumSize=new Size(layoutWidth,0),Cursor=Cursors.Default };
             string[] names={"画笔（按住 Shift 画直线）","矩形","箭头","马赛克（拖动框选区域）"};
             string[] tools={"pen","rectangle","arrow","mosaic"};
@@ -540,6 +609,9 @@ namespace YingXu.Desktop
                 widthPicker.MaximumSize=Size.Empty;widthPicker.Scale(new SizeF(uiScale,uiScale));widthPicker.MaximumSize=new Size(layoutWidth,0);
                 foreach(CaptureToolButton button in widthPicker.Controls)button.UiScale=uiScale;
             }
+            try {crosshair=new CaptureCrosshair(scale);}
+            catch(System.ComponentModel.Win32Exception) {crosshair=null;} // Decoration must not prevent capture.
+            Cursor=crosshair==null?Cursors.Cross:crosshair.Value;
         }
         private void ShowWidthPicker()
         {
@@ -646,7 +718,7 @@ namespace YingXu.Desktop
             e.Graphics.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             if (Area.Width>0 && Area.Height>0)
             {
-                using(var pen=new Pen(Color.FromArgb(230,235,240),1))e.Graphics.DrawRectangle(pen,Area.X,Area.Y,Math.Max(0,Area.Width-1),Math.Max(0,Area.Height-1));
+                CaptureCrosshair.DrawBorder(e.Graphics,Area,uiScale);
                 foreach(var point in new[]{Area.Location,new Point(Area.Right-1,Area.Top),new Point(Area.Left,Area.Bottom-1),new Point(Area.Right-1,Area.Bottom-1)})
                     using(var fill=new SolidBrush(Color.White))using(var edge=new Pen(Color.FromArgb(101,109,122)))
                     {e.Graphics.FillRectangle(fill,point.X-3,point.Y-3,6,6);e.Graphics.DrawRectangle(edge,point.X-3,point.Y-3,6,6);}
@@ -727,7 +799,7 @@ namespace YingXu.Desktop
         }
         protected override void Dispose(bool disposing)
         {
-            if(disposing){ClearCommitted();tips.Dispose();}
+            if(disposing){Cursor=Cursors.Default;if(crosshair!=null)crosshair.Dispose();ClearCommitted();tips.Dispose();}
             base.Dispose(disposing);
         }
     }

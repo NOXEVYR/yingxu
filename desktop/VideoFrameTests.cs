@@ -316,12 +316,12 @@ namespace YingXu.Desktop
                 await Capture(core, "video-workspace-classic-wide.png", "wide classic workspace screenshot");
 
                 await Script(core,
-                    "(()=>{const v=document.querySelector('#editorContent video'),r=document.querySelector('#inspector .video-review'),t=document.querySelector('#editorContent .video-trim-timeline');window.__videoModeSnapshot={v,r,t,time:v.currentTime,range:r.querySelector('.review-range').textContent,in:t.querySelector('[data-timecode=in]').value,out:t.querySelector('[data-timecode=out]').value,tab:r.querySelector('[data-review-tab][aria-selected=true]').dataset.reviewTab,status:r.querySelector('.review-status').textContent};return true})()");
+                    "(()=>{const v=document.querySelector('#editorContent video'),r=document.querySelector('#inspector .video-review'),t=document.querySelector('#editorContent .video-trim-timeline');window.__videoModeSnapshot={v,r,t,time:v.currentTime,range:document.querySelector('#editorContent .video-trim-timeline .review-range').textContent,in:t.querySelector('[data-timecode=in]').value,out:t.querySelector('[data-timecode=out]').value,tab:r.querySelector('[data-review-tab][aria-selected=true]').dataset.reviewTab,status:r.querySelector('.review-status').textContent};return true})()");
                 await Click(core, "[data-video-mode=focus]");
                 await WaitFor(core, "document.querySelector('[data-video-mode=focus]')?.getAttribute('aria-pressed')==='true'",
                     "focus video workspace mode is selected", 8);
                 Check(await Script(core,
-                    "(()=>{const s=window.__videoModeSnapshot,w=document.querySelector('#workspace'),shell=document.querySelector('.app-shell'),v=document.querySelector('#editorContent video'),r=document.querySelector('#inspector .video-review'),t=document.querySelector('#editorContent .video-trim-timeline');return !!s&&v===s.v&&r===s.r&&t===s.t&&Math.abs(v.currentTime-s.time)<.04&&r.querySelector('.review-range').textContent===s.range&&t.querySelector('[data-timecode=in]').value===s.in&&t.querySelector('[data-timecode=out]').value===s.out&&r.querySelector('[data-review-tab][aria-selected=true]').dataset.reviewTab===s.tab&&r.querySelector('.review-status').textContent===s.status&&shell.classList.contains('focus-workbench')&&getComputedStyle(shell.querySelector('.sidebar')).display==='none'&&!w.classList.contains('video-library-visible')&&document.querySelector('#editor').getBoundingClientRect().width>window.__classicVideoEditorWidth})()") == "true",
+                    "(()=>{const s=window.__videoModeSnapshot,w=document.querySelector('#workspace'),shell=document.querySelector('.app-shell'),v=document.querySelector('#editorContent video'),r=document.querySelector('#inspector .video-review'),t=document.querySelector('#editorContent .video-trim-timeline');return !!s&&v===s.v&&r===s.r&&t===s.t&&Math.abs(v.currentTime-s.time)<.04&&document.querySelector('#editorContent .video-trim-timeline .review-range').textContent===s.range&&t.querySelector('[data-timecode=in]').value===s.in&&t.querySelector('[data-timecode=out]').value===s.out&&r.querySelector('[data-review-tab][aria-selected=true]').dataset.reviewTab===s.tab&&r.querySelector('.review-status').textContent===s.status&&shell.classList.contains('focus-workbench')&&getComputedStyle(shell.querySelector('.sidebar')).display==='none'&&!w.classList.contains('video-library-visible')&&document.querySelector('#editor').getBoundingClientRect().width>window.__classicVideoEditorWidth})()") == "true",
                     "switching modes preserves the same video, playhead, trim draft, inspector and selected tab");
                 await CheckNoHorizontalOverflow(core, "wide focus video workspace");
                 await WaitForToastsToClear(core, "focus-mode notification clears before screenshot evidence");
@@ -377,10 +377,10 @@ namespace YingXu.Desktop
             await WaitFor(core, "document.querySelector('#inspector [data-review-tab=frames]')?.getAttribute('aria-selected')==='true'&&!!document.querySelector('#inspector [data-review-panel=frames]:not([hidden])')",
                 "frame tools occupy the selected inspector tab", 6);
             string frameTitleColorRaw = await Script(core,
-                "JSON.stringify((()=>{const e=document.querySelector('.video-frame-inspector .frame-tool-heading strong');if(!e)return {found:false};const rgba=s=>{const m=s.match(/rgba?\\(([^)]+)\\)/);if(!m)return null;const p=m[1].split(',').map(Number);return {c:p.slice(0,3),a:p.length>3?p[3]:1}},fg=rgba(getComputedStyle(e).color)?.c;let n=e,layers=[],source='canvas';while(n){const c=rgba(getComputedStyle(n).backgroundColor);if(c&&c.a>0){layers.push(c);if(c.a>=.999){source=n.id||n.className||n.tagName;break}}n=n.parentElement}let bg=[255,255,255];for(let i=layers.length-1;i>=0;i--)bg=layers[i].c.map((v,j)=>v*layers[i].a+bg[j]*(1-layers[i].a));const lin=x=>{x/=255;return x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4)},lum=c=>.2126*lin(c[0])+.7152*lin(c[1])+.0722*lin(c[2]),a=lum(fg||[0,0,0]),b=lum(bg),ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05),r=e.getBoundingClientRect();return {found:true,text:e.textContent.trim(),foreground:getComputedStyle(e).color,background:`rgb(${bg.map(Math.round).join(',')})`,backgroundSource:source,contrast:ratio,visible:r.width>0&&r.height>0}})())");
+                "JSON.stringify((()=>{const e=document.querySelector('.video-frame-inspector > strong');if(!e)return {found:false};const rgba=s=>{const m=s.match(/rgba?\\(([^)]+)\\)/);if(!m)return null;const p=m[1].split(',').map(Number);return {c:p.slice(0,3),a:p.length>3?p[3]:1}},fg=rgba(getComputedStyle(e).color)?.c;let n=e,layers=[],source='canvas';while(n){const c=rgba(getComputedStyle(n).backgroundColor);if(c&&c.a>0){layers.push(c);if(c.a>=.999){source=n.id||n.className||n.tagName;break}}n=n.parentElement}let bg=[255,255,255];for(let i=layers.length-1;i>=0;i--)bg=layers[i].c.map((v,j)=>v*layers[i].a+bg[j]*(1-layers[i].a));const lin=x=>{x/=255;return x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4)},lum=c=>.2126*lin(c[0])+.7152*lin(c[1])+.0722*lin(c[2]),a=lum(fg||[0,0,0]),b=lum(bg),ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05),r=e.getBoundingClientRect();return {found:true,text:e.textContent.trim(),foreground:getComputedStyle(e).color,background:`rgb(${bg.map(Math.round).join(',')})`,backgroundSource:source,contrast:ratio,visible:r.width>0&&r.height>0}})())");
             Console.WriteLine("NATIVE_FRAME_TITLE_COLOR=" + Json.Deserialize<string>(frameTitleColorRaw));
             Check(await Script(core,
-                "(()=>{const e=document.querySelector('.video-frame-inspector .frame-tool-heading strong');if(!e)return false;const rgba=s=>{const m=s.match(/rgba?\\(([^)]+)\\)/);if(!m)return null;const p=m[1].split(',').map(Number);return {c:p.slice(0,3),a:p.length>3?p[3]:1}},fg=rgba(getComputedStyle(e).color)?.c;let n=e,layers=[];while(n){const c=rgba(getComputedStyle(n).backgroundColor);if(c&&c.a>0){layers.push(c);if(c.a>=.999)break}n=n.parentElement}let bg=[255,255,255];for(let i=layers.length-1;i>=0;i--)bg=layers[i].c.map((v,j)=>v*layers[i].a+bg[j]*(1-layers[i].a));if(!fg)return false;const lin=x=>{x/=255;return x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4)},lum=c=>.2126*lin(c[0])+.7152*lin(c[1])+.0722*lin(c[2]),a=lum(fg),b=lum(bg);return e.getClientRects().length>0&&(Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5})()") == "true",
+                "(()=>{const e=document.querySelector('.video-frame-inspector > strong');if(!e)return false;const rgba=s=>{const m=s.match(/rgba?\\(([^)]+)\\)/);if(!m)return null;const p=m[1].split(',').map(Number);return {c:p.slice(0,3),a:p.length>3?p[3]:1}},fg=rgba(getComputedStyle(e).color)?.c;let n=e,layers=[];while(n){const c=rgba(getComputedStyle(n).backgroundColor);if(c&&c.a>0){layers.push(c);if(c.a>=.999)break}n=n.parentElement}let bg=[255,255,255];for(let i=layers.length-1;i>=0;i--)bg=layers[i].c.map((v,j)=>v*layers[i].a+bg[j]*(1-layers[i].a));if(!fg)return false;const lin=x=>{x/=255;return x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4)},lum=c=>.2126*lin(c[0])+.7152*lin(c[1])+.0722*lin(c[2]),a=lum(fg),b=lum(bg);return e.getClientRects().length>0&&(Math.max(a,b)+.05)/(Math.min(a,b)+.05)>=4.5})()") == "true",
                 "visible strict-frame heading has at least 4.5:1 text contrast against its rendered panel");
             Check(await Script(core,
                 "(()=>{const b=document.querySelector('#inspector [data-frame=start]');return !!b&&!b.disabled&&b.getClientRects().length>0})()") == "true",
@@ -406,7 +406,7 @@ namespace YingXu.Desktop
                 "real backend confirms the indexed session is ready before still-frame inspection");
 
             await Script(core,
-                "(()=>{const v=document.querySelector('#editorContent video');v.pause();v.currentTime=12;const r=document.querySelector('#inspector .video-review');window.__readyIndexModeSnapshot={v,r,t:document.querySelector('#editorContent .video-trim-timeline'),time:v.currentTime,range:r.querySelector('.review-range').textContent,status:r.querySelector('.review-status').textContent,tab:r.querySelector('[data-review-tab][aria-selected=true]').dataset.reviewTab};return true})()");
+                "(()=>{const v=document.querySelector('#editorContent video');v.pause();v.currentTime=12;const r=document.querySelector('#inspector .video-review');window.__readyIndexModeSnapshot={v,r,t:document.querySelector('#editorContent .video-trim-timeline'),time:v.currentTime,range:document.querySelector('#editorContent .video-trim-timeline .review-range').textContent,status:r.querySelector('.review-status').textContent,tab:r.querySelector('[data-review-tab][aria-selected=true]').dataset.reviewTab};return true})()");
             await WaitFor(core, "(()=>{const s=window.__readyIndexModeSnapshot;return s&&s.v.paused&&Math.abs(s.v.currentTime-12)<.15})()",
                 "pause at a stable position with a ready frame index", 8);
             await Click(core, "[data-video-mode=classic]");
@@ -419,32 +419,32 @@ namespace YingXu.Desktop
             object retainedState;
             Check(retainedIndexState.TryGetValue("state", out retainedState) && (retainedState as string) == "ready" &&
                   await Script(core,
-                    "(()=>{const s=window.__readyIndexModeSnapshot,v=document.querySelector('#editorContent video'),r=document.querySelector('#inspector .video-review'),t=document.querySelector('#editorContent .video-trim-timeline');return !!s&&s.v===v&&s.r===r&&s.t===t&&v.paused&&Math.abs(v.currentTime-s.time)<.04&&r.querySelector('.review-range').textContent===s.range&&r.querySelector('.review-status').textContent===s.status&&r.querySelector('[data-review-tab][aria-selected=true]').dataset.reviewTab===s.tab})()") == "true",
+                    "(()=>{const s=window.__readyIndexModeSnapshot,v=document.querySelector('#editorContent video'),r=document.querySelector('#inspector .video-review'),t=document.querySelector('#editorContent .video-trim-timeline');return !!s&&s.v===v&&s.r===r&&s.t===t&&v.paused&&Math.abs(v.currentTime-s.time)<.04&&document.querySelector('#editorContent .video-trim-timeline .review-range').textContent===s.range&&r.querySelector('.review-status').textContent===s.status&&r.querySelector('[data-review-tab][aria-selected=true]').dataset.reviewTab===s.tab})()") == "true",
                 "mode changes retain the same paused video and unsaved trim draft while the real frame index remains ready");
 
             await Click(core, "#inspector [data-frame=enter]");
             await WaitFor(core,
-                "(()=>{const v=document.querySelector('#editorContent video'),o=document.querySelector('.frame-overlay');return !!o&&!o.hidden&&v.paused&&document.querySelector('.frame-overlay-label').textContent.includes('第 0 帧 ·')&&document.querySelector('.frame-overlay img').naturalWidth>0})()",
+                "(()=>{const v=document.querySelector('#editorContent video'),o=document.querySelector('.frame-overlay');return !!o&&!o.hidden&&v.paused&&document.querySelector('.frame-overlay-label').textContent.includes('解码静帧 0 /')&&document.querySelector('.frame-overlay img').naturalWidth>0})()",
                 "explicit entry pauses and paints a backend-decoded PNG", 45);
             Check(await Script(core, "document.querySelector('.frame-overlay img').naturalWidth>=160") == "true",
                 "decoded still image is displayed in the package WebView");
 
             await Click(core, "#inspector [data-frame=next]");
-            await WaitFor(core, "document.querySelector('.frame-overlay-label')?.textContent.includes('第 1 帧 ·')",
+            await WaitFor(core, "document.querySelector('.frame-overlay-label')?.textContent.includes('解码静帧 1 /')",
                 "next-frame CDP click", 30);
             await Click(core, "#inspector [data-frame=previous]");
-            await WaitFor(core, "document.querySelector('.frame-overlay-label')?.textContent.includes('第 0 帧 ·')",
+            await WaitFor(core, "document.querySelector('.frame-overlay-label')?.textContent.includes('解码静帧 0 /')",
                 "previous-frame CDP click", 30);
             await Click(core, "#inspector [data-frame=next]");
-            await WaitFor(core, "document.querySelector('.frame-overlay-label')?.textContent.includes('第 1 帧 ·')",
+            await WaitFor(core, "document.querySelector('.frame-overlay-label')?.textContent.includes('解码静帧 1 /')",
                 "next-frame restored after previous", 30);
 
             await Script(core, "document.querySelector('.video-screen').focus({preventScroll:true})");
             await Key(core, ",", "Comma", 188);
-            await WaitFor(core, "document.querySelector('.frame-overlay-label')?.textContent.includes('第 0 帧 ·')",
+            await WaitFor(core, "document.querySelector('.frame-overlay-label')?.textContent.includes('解码静帧 0 /')",
                 "comma keyboard shortcut steps backward", 30);
             await Key(core, ".", "Period", 190);
-            await WaitFor(core, "document.querySelector('.frame-overlay-label')?.textContent.includes('第 1 帧 ·')",
+            await WaitFor(core, "document.querySelector('.frame-overlay-label')?.textContent.includes('解码静帧 1 /')",
                 "period keyboard shortcut steps forward", 30);
             Check(await Script(core, "document.querySelector('#editorContent video').paused") == "true",
                 "keyboard frame steps keep explicit still inspection paused");
@@ -464,7 +464,7 @@ namespace YingXu.Desktop
             Check(resumedIndexState.TryGetValue("state", out resumedJobState) && (resumedJobState as string) == "ready",
                 "return-to-video preserves the real ready index for another inspection");
             await Click(core, "#inspector [data-frame=cancel]");
-            await WaitFor(core, "document.querySelector('.frame-status')?.textContent.includes('索引与静帧检查已关闭')",
+            await WaitFor(core, "document.querySelector('.frame-status')?.textContent.includes('后台索引与帧检查已关闭')",
                 "close/cancel frame inspection in the real UI", 20);
             var backendState = DesktopApi.Request("/api/video/frames/jobs/" + indexSession);
             object state;

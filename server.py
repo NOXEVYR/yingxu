@@ -104,6 +104,8 @@ class Application:
         self.video_review=VideoReview(self)
         from yingxu.video_frames import VideoFrames
         self.video_frames=VideoFrames(self)
+        from yingxu.production import Production
+        self.production=Production(self.store)
         self._skills_startup=self.skills.start_initial_refresh(self.jobs.pool)
 
     def close(self):
@@ -698,12 +700,46 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(operation(task,run,attempt),202)
         raise UserError('工具调用接口不存在。',404)
 
+    def handle_production_request(self,path,query,data=None):
+        service=self.app.production
+        reading=self.command in ('GET','HEAD')
+        media=re.fullmatch(r'/api/production/submissions/([a-f0-9]{32})/media',path)
+        if reading and media:
+            if query:raise UserError('提交视频不接受查询参数。')
+            with service.open_media(media[1]) as opened:
+                return self.file(opened.name,media=True,opened=opened)
+        self.check_origin(True)
+        if reading:
+            if path in ('/api/production','/api/production/efficiency'):
+                if set(query)!={'project'}:raise UserError('制作查询须指定项目。')
+                return self.json(service.efficiency(query['project']) if path.endswith('/efficiency') else service.list(query['project']))
+            task=re.fullmatch(r'/api/production/tasks/([a-f0-9]{32})',path)
+            if task and not query:return self.json(service.get(task[1]))
+        else:
+            if query:raise UserError('制作写入不接受查询参数。')
+            if self.command=='POST':
+                if path=='/api/production/tasks':return self.json(service.create(data),201)
+                if path=='/api/production/episodes':return self.json(service.create_episodes(data),201)
+                if path=='/api/production/assign':return self.json(service.assign(data))
+            task=re.fullmatch(r'/api/production/tasks/([a-f0-9]{32})(?:/(start|archive|reopen|submissions|reviews|comments))?',path)
+            if task:
+                tid,action=task.groups()
+                if self.command=='PATCH' and not action:return self.json(service.edit(tid,data))
+                if self.command=='POST':
+                    if action in ('start','archive','reopen'):return self.json(service.action(tid,action,data))
+                    if action=='submissions':return self.json(service.submit(tid,data))
+                    if action=='reviews':return self.json(service.review(tid,data))
+                    if action=='comments':return self.json(service.comment(tid,data))
+        raise UserError('制作接口或请求方式不存在。',404)
+
     def handle_application_request(self):
         try:
             self.check_origin(self.command not in ('GET','HEAD'))
             parsed=urlsplit(self.path);path=parsed.path
             query={k:v[-1] for k,v in parse_qs(parsed.query).items()}
             if self.command in ('GET','HEAD'):
+                if path=='/api/production' or path.startswith('/api/production/'):
+                    return self.handle_production_request(path,query)
                 if path.startswith(('/api/ai-connections','/api/ai-calls','/api/ai-hub-sources')):
                     self.check_origin(True)
                     return self.handle_tool_call_request(path,query)
@@ -837,6 +873,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.file(static)
             if self.command=='POST' and path=='/api/upload':return self.json(self.app.receive_upload(self,query),201)
             data=self.body()
+            if path=='/api/production' or path.startswith('/api/production/'):
+                return self.handle_production_request(path,query,data)
             if path.startswith(('/api/ai-connections','/api/ai-calls','/api/ai-hub-sources')):
                 return self.handle_tool_call_request(path,query,data)
             if path.startswith('/api/ai-tasks'):
@@ -1030,7 +1068,7 @@ class Handler(BaseHTTPRequestHandler):
                 external_save=re.fullmatch(r'/api/external/([a-f0-9]{32})/content',path)
                 if external_save:return self.json(self.app.external.save(external_save[1],data))
                 if path=='/api/projects':
-                    project=self.app.store.create_project(data.get('name',''),data.get('description',''),folder_id=data.get('folder_id'));self.app.context.request(project['id']);return self.json(project,201)
+                    project=self.app.store.create_project(data.get('name',''),data.get('description',''),folder_id=data.get('folder_id'),untitled='name' not in data);self.app.context.request(project['id']);return self.json(project,201)
                 if path=='/api/items/batch-properties':
                     result=self.app.store.batch_properties(data)
                     self.app.context.request(data['project_id']);return self.json(result)

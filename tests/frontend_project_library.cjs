@@ -383,4 +383,19 @@ test('cancelled whole-category deletion returns to the selected category',async(
   await h.click(h.dialogs[0],{'data-library-delete-contents':''});
   assert.equal(h.dialogs.length,2);assert.match(h.dialogs[1].querySelector('[data-library-heading]').textContent,/第一季/);
 });
+test('one-click project creation closes the library and delegates once without a name form',async()=>{
+  let created=0;const h=harness(snapshot,false,null,null,async()=>{},{createProject:async()=>{assert.equal(h.dialogs[0].open,false);created++;return true;}});
+  await h.app.open();const d=h.dialogs[0];assert.match(d.spec.body,/data-library-create-project/);
+  await d.querySelector('[data-library-create-project]').listeners.click();assert.equal(created,1);assert.equal(h.dialogs.length,1);assert.equal(h.calls.filter(c=>c.options).length,0);
+});
+test('visible project deletion delegates to existing recoverable workflow after closing shared dialog',async()=>{
+  const deleted=[];const h=harness(snapshot,false,null,null,async()=>{},{deleteProject:async id=>{assert.equal(h.dialogs[0].open,false);deleted.push(id);}});
+  await h.app.open();assert.match(h.dialogs[0].querySelector('[data-library-results]').innerHTML,/data-library-trash="p1"/);
+  await h.click(h.dialogs[0],{'data-library-trash':'p1'});assert.deepEqual(deleted,['p1']);assert.equal(h.dialogs.length,2);assert.equal(h.calls.filter(c=>c.options?.method==='DELETE').length,0);
+});
+test('project name composition cannot submit partial Chinese input',async()=>{
+  const h=harness();await h.app.open();await h.click(h.dialogs[0],{'data-library-rename':'p1'});const d=h.dialogs[1],input=d.querySelector('#libraryProjectName');
+  input.listeners.compositionstart();assert.equal(await d.spec.onSubmit({elements:{name:{value:'未确认'}}}),false);assert.equal(h.calls.filter(c=>c.options).length,0);
+  input.listeners.compositionend();await d.spec.onSubmit({elements:{name:{value:'中文项目'}}});assert.equal(h.calls.filter(c=>c.options?.method==='PATCH').length,1);
+});
 (async()=>{for(const {name,fn} of tests){await fn();console.log('PASS',name);}console.log(`${tests.length} tests passed`);})().catch(e=>{console.error(e);process.exitCode=1;});
