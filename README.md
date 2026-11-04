@@ -1,10 +1,14 @@
 # 映序 · AI 资产与项目管理
 
-Windows 0.4.37 / review.1 已发布：视频工作区提供右侧剪辑、标记、逐帧和文件工具，以及可拖动入出点的单片段粗剪时间轴。浏览与聚焦模式保留播放位置和审片草稿；快速播放器在鼠标移向底部时显示控制条。[本轮交付与验证说明](docs/release-0.4.37.md)。保留 [XMind 思维导图工作区](docs/xmind.md) 的框选、批量标注和跨项目链接。
+**源码候选：Windows 0.4.44 / scroll.1，尚未公开发布。** 该候选在快速阅读窗口中改进长文连续阅读；Windows 编译、定向非界面测试和隔离发行包的完整性与合成服务检查已通过。原生窗口的滚动、实际选取与复制、缩放后位置和关闭重开仍待验收，不能将这些检查视为已完成的真实交互验收。[候选变更与限制](docs/quick-continuous-0.4.44.md)。
+
+下方下载链接指向已经公开的版本；0.4.44 候选目前没有公开下载地址。macOS 仍提供 0.4.37-mac.1 试用版，本候选没有经过新版本 Mac 原生验收。
+
+Windows 0.4.37 / review.1 已发布：视频工作区提供右侧剪辑、标记、逐帧和文件工具，以及可拖动入出点的单片段粗剪时间轴。浏览与聚焦模式保留播放位置和审片草稿；快速播放器在鼠标移向底部时显示控制条。[0.4.37 交付与验证说明](docs/release-0.4.37.md)。保留 [XMind 思维导图工作区](docs/xmind.md) 的框选、批量标注和跨项目链接。
 
 以创作项目为中心的本地文稿与素材工作台：整理图片、视频、声音和制作进度，管理可选技能及 AI 协作交接。
 
-**Windows 当前为 0.4.37 / review.1；macOS 当前为 0.4.37-mac.1 试用版。** Windows 包与已验收的本地交付包一致，包含真实解码逐帧检查及 FFV1 源帧范围导出（仅视频、不含音频）。Mac 同步视频工作区、选段预览、按时间裁切及保留播放位置和草稿的布局切换；最终包和上传回读各通过 33 项整包、原生与 WKWebView 检查。Mac 包来自 [`125dcc8`](https://github.com/NOXEVYR/yingxu/tree/125dcc8a4d36306c7bbbc813bc12410859e14cdb)，适用于 macOS 14+、Apple Silicon，采用 ad hoc 签名，未公证；逐帧检查、严格 FFV1 导出和 Windows 独立快速播放器不在 Mac 功能范围内。[双端交付与验证说明](docs/release-0.4.37.md)。
+**公开下载：Windows 0.4.37 / review.1；macOS 0.4.37-mac.1 试用版。** Windows 0.4.37 包与当时验收的本地交付包一致，包含真实解码逐帧检查及 FFV1 源帧范围导出（仅视频、不含音频）。Mac 0.4.37 同步视频工作区、选段预览、按时间裁切及保留播放位置和草稿的布局切换；最终包和上传回读各通过 33 项整包、原生与 WKWebView 检查。Mac 包来自 [`125dcc8`](https://github.com/NOXEVYR/yingxu/tree/125dcc8a4d36306c7bbbc813bc12410859e14cdb)，适用于 macOS 14+、Apple Silicon，采用 ad hoc 签名，未公证；逐帧检查、严格 FFV1 导出和 Windows 独立快速播放器不在 Mac 功能范围内。[双端交付与验证说明](docs/release-0.4.37.md)。
 
 [下载 Windows 0.4.37 完整包](https://github.com/NOXEVYR/yingxu/releases/download/yingxu-v0.4.37/YingXu-v0.4.37-Windows-x64.zip) · [Windows 发布与附件校验](https://github.com/NOXEVYR/yingxu/releases/tag/yingxu-v0.4.37) · [下载 macOS 0.4.37-mac.1 试用包](https://github.com/NOXEVYR/yingxu/releases/download/yingxu-v0.4.37-mac.1/YingXu-v0.4.37-mac.1-macOS-arm64.zip) · [macOS 发布与附件校验](https://github.com/NOXEVYR/yingxu/releases/tag/yingxu-v0.4.37-mac.1)。
 
