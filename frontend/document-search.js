@@ -47,7 +47,7 @@
     function current(){const value=getDocument();return value&&String(value.key)===key?value:null;}
     function matchesCurrent(snapshot){return snapshot&&cached&&cached.query===input.value&&cached.segments.length===snapshot.segments.length&&snapshot.segments.every((s,i)=>s.id===cached.segments[i].id&&s.text===cached.segments[i].text);}
     function cancel(){if(timer)win.clearTimeout(timer);timer=0;ticket++;}
-    function close(restore=true){if(bar.hidden)return;cancel();bar.hidden=true;key=null;cached=null;busy=false;result={matches:[],limited:false};active=-1;onClear();if(restore&&prior?.isConnected)prior.focus();}
+    function close(restore=true){if(bar.hidden)return;cancel();bar.hidden=true;key=null;cached=null;busy=false;result={matches:[],limited:false};active=-1;onClear();if(restore&&prior?.isConnected)prior.focus({preventScroll:true});}
     async function reveal(focus=false){
       if(active<0||!result.matches.length||!current())return;
       const selected=result.matches[active],stamp=ticket,keepInput=doc.activeElement===input,from=input.selectionStart,to=input.selectionEnd;

@@ -25,6 +25,44 @@ test('long reading: real quick/workspace navigation, full search, modes and boun
     await context.addInitScript(()=>{window.chrome={webview:{postMessage:()=>{},addEventListener:(name,callback)=>{if(name==='message')window.receive=callback;}}};});
     const page=await context.newPage();page.on('pageerror',e=>errors.push(String(e)));await page.goto('http://127.0.0.1:'+server.address().port+'/quick');
     const send=async(raw,markdown=true)=>{await page.evaluate(({raw,markdown})=>receive({data:{name:markdown?'synthetic.md':'synthetic.txt',content:raw,markdown}}),{raw,markdown});};
+    // The find button is at the top of the document. Restoring its focus must
+    // not scroll a long reader back to the beginning when search closes.
+    await send(chapters(137));
+    await page.locator('#find').click();
+    await page.locator('[data-document-query]').fill('第80章 合成章节');
+    await page.waitForFunction(()=>document.querySelector('[data-document-count]').textContent==='1 / 1');
+    await page.waitForTimeout(100);
+    const foundScroll=await page.evaluate(()=>window.scrollY);
+    check('search finds a location well below the top',foundScroll>1000);
+    const target=page.locator('#document h2').filter({hasText:'第80章 合成章节'});
+    const beforeClose=await target.boundingBox();
+    await page.keyboard.press('Escape');
+    const afterClose=await target.boundingBox();
+    check('closing search preserves the visible chapter',!!beforeClose&&!!afterClose&&Math.abs(afterClose.y-beforeClose.y)<20);
+    const beforeResize=await target.boundingBox();
+    await page.setViewportSize({width:1100,height:800});
+    await page.waitForTimeout(150);
+    const afterResize=await target.boundingBox();
+    check(`resizing keeps the current chapter near the viewport (y=${afterResize?.y})`,!!beforeResize&&!!afterResize&&afterResize.y>-200&&afterResize.y<1000);
+    await page.setViewportSize({width:1280,height:900});
+    await page.waitForTimeout(150);
+    // This validates delivery to the page, not WebView2's host-level zoom.
+    await page.evaluate(()=>{window.__wheelEvidence=null;document.addEventListener('wheel',e=>{window.__wheelEvidence={ctrl:e.ctrlKey,delta:e.deltaY,trusted:e.isTrusted,prevented:e.defaultPrevented};},{once:true,passive:true});});
+    const wheelSession=await context.newCDPSession(page);
+    await wheelSession.send('Input.dispatchMouseEvent',{type:'mouseWheel',x:300,y:400,deltaX:0,deltaY:-120,modifiers:2});
+    await page.waitForFunction(()=>window.__wheelEvidence!==null);
+    const wheel=await page.evaluate(()=>window.__wheelEvidence);
+    check('synthetic control-wheel reaches the reader without page cancellation',wheel.ctrl&&wheel.delta===-120&&wheel.trusted&&!wheel.prevented);
+    await wheelSession.detach();
+    // Separate browser pages model teardown/recreation without touching the
+    // user's foreground windows, clipboard, project files or pointer.
+    const sample='## Reopen synthetic\n\nFirst paragraph.\n\nLast paragraph marker.';
+    for(let attempt=0;attempt<2;attempt++){
+      const isolated=await context.newPage();await isolated.goto('http://127.0.0.1:'+server.address().port+'/quick');
+      await isolated.evaluate(raw=>receive({data:{name:'reopen.md',content:raw,markdown:true}}),sample);
+      check('isolated reader loads complete content on open '+attempt,(await isolated.locator('#document').textContent()).includes('Last paragraph marker.'));
+      await isolated.close();
+    }
     async function lastPage(root){const button=root.locator('[data-read-last]');if(await button.isVisible()&&await button.isEnabled())await button.click();}
     async function lastHeading(root,count){
       await root.locator('[data-read-outline] summary').click();await root.locator('[data-outline-last]').click();

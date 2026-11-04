@@ -272,7 +272,7 @@ function mount({parent,model,source=false,inline,offset=0,onPosition=()=>{},scro
   const scroll=()=>{if(disposed||frame)return;frame=win.requestAnimationFrame?win.requestAnimationFrame(track):win.setTimeout(track,16);};
   parent.addEventListener('click',click);parent.addEventListener('change',change);scrollElement.addEventListener('scroll',scroll,{passive:true});drawOutline();draw();
   if(offset>0)restorePosition(position);
-  return {goTo,revealMatch,revealAnchor,getPage:()=>page,getOffset:()=>{if(frame){if(win.cancelAnimationFrame)win.cancelAnimationFrame(frame);else win.clearTimeout(frame);track();}return position;},destroy(){disposed=true;if(frame){if(win.cancelAnimationFrame)win.cancelAnimationFrame(frame);else win.clearTimeout(frame);}parent.removeEventListener('click',click);parent.removeEventListener('change',change);scrollElement.removeEventListener('scroll',scroll);}};
+  return {goTo,revealMatch,revealAnchor,restoreOffset:value=>{if(!disposed)restorePosition(value);},getPage:()=>page,getOffset:()=>{if(frame){if(win.cancelAnimationFrame)win.cancelAnimationFrame(frame);else win.clearTimeout(frame);track();}return position;},destroy(){disposed=true;if(frame){if(win.cancelAnimationFrame)win.cancelAnimationFrame(frame);else win.clearTimeout(frame);}parent.removeEventListener('click',click);parent.removeEventListener('change',change);scrollElement.removeEventListener('scroll',scroll);}};
 }
 window.YingXuPreview = Object.freeze({inline:inlineMarkdown,render,createDocument,createQuickDocument,renderPage,renderedMatchOffset,mount,PAGE_CHARACTERS,PAGE_LINES,OUTLINE_PAGE,QUICK_CHARACTERS,QUICK_LINES,QUICK_MAX_CHARACTERS,QUICK_MAX_LINES,QUICK_RENDER_ELEMENTS,QUICK_RENDER_CHARACTERS});
 })();

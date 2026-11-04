@@ -19,6 +19,11 @@
     document.title=value.name+' · 映序快速阅览';mode.hidden=!value.markdown;render();window.scrollTo(0,0);
   });
   mode.addEventListener('click',()=>{source=!source;render();});
+  window.addEventListener('resize',()=>{
+    if(!reader||offset<=0)return;
+    const current=reader, saved=offset;
+    window.requestAnimationFrame(()=>{if(reader===current)current.restoreOffset(saved);});
+  });
   const searchMount=document.querySelector('#readerSearch'),find=document.querySelector('#find');
   if(searchMount && window.YingXuDocumentSearch){
     search=window.YingXuDocumentSearch.install({parent:searchMount,getDocument:()=>file?{key:serial,segments:[{id:'document',text:file.content}]}:null,onReveal:match=>{
