@@ -10,6 +10,7 @@ Categories: scripts 剧本与文档 / shots 分镜 / characters 角色 / scenes 
 
 GET /api/projects -> {projects:[{id,name,description,color,root,created,updated,counts:{total,shots,completed,documents}}]}
 POST /api/projects {name,description,folder_id?:null|ID} -> project object，创建标准目录。0.4.8 起可同时指定项目库分类；省略或 null 为未分类。项目与分类归属在同一事务保存，分类不存在返回 404，不降级为未分类。0.4.10 新项目按创建时分类层级落盘，采用 layout_version=1 中文目录；后续逻辑归类或改名不移动已有项目。
+可选 `request_id` 必须是 32 位小写十六进制字符串，非法值返回 400。首次创建返回 201，同 ID 同输入重试返回 200 和同一个活动项目，重启后也有效。同 ID 改变输入或原项目已进入回收站返回 409。比较输入时区分是否提供 `name` 及其原值，`description` 默认空字符串，`folder_id` 默认 null。项目与请求记录同事务提交。创建逻辑已判定失败的带 ID 请求，其错误体包含 `project_creation_resolved: true`；进入创建逻辑前的权限和写入保护错误沿用原响应。省略 `request_id` 时每次成功调用仍独立创建并返回 201。
 GET /api/items?project=ID&category=KEY&q=QUERY&status=STATUS&kind=KIND&limit=60&offset=0&sort=updated|name|order -> {items,total,limit,offset,categories:[{key,label,count}],elapsed_ms}。q 支持普通中文文本、tag:夜景、type:video、status:已完成、category:scenes，多个条件 AND。服务端优先分页；前端每页最大60，不无限累积DOM。
 Item object: {id,project_id,name,category,kind,ext,path,size,mtime,status,tags:[...],notes,metadata:{...},sort_order,created,updated,thumbnail_url,media_url}. kinds markdown,text,docx,image,video,audio,pdf,model,file。新分镜本体是 category=shots 的 markdown。图片/视频 thumb 用 /api/thumbnail/ID（202 尚未就绪，稍后有限重试）。media_url=/api/media/ID。列表不含全文。
 GET /api/items/ID -> item + {relations:[{id,source_id,target_id,relation,item:relatedItem}],versions:[{id,created,size}],content_preview}

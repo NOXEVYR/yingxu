@@ -1068,7 +1068,18 @@ class Handler(BaseHTTPRequestHandler):
                 external_save=re.fullmatch(r'/api/external/([a-f0-9]{32})/content',path)
                 if external_save:return self.json(self.app.external.save(external_save[1],data))
                 if path=='/api/projects':
-                    project=self.app.store.create_project(data.get('name',''),data.get('description',''),folder_id=data.get('folder_id'),untitled='name' not in data);self.app.context.request(project['id']);return self.json(project,201)
+                    if 'request_id' in data:
+                        try:
+                            project, created = self.app.store.create_project_request(data)
+                        except UserError as error:
+                            return self.json({'error':str(error),'project_creation_resolved':True},error.status)
+                    else:
+                        project = self.app.store.create_project(data.get('name',''),data.get('description',''),
+                                                                folder_id=data.get('folder_id'),untitled='name' not in data)
+                        created = True
+                    if created:
+                        self.app.context.request(project['id'])
+                    return self.json(project, 201 if created else 200)
                 if path=='/api/items/batch-properties':
                     result=self.app.store.batch_properties(data)
                     self.app.context.request(data['project_id']);return self.json(result)

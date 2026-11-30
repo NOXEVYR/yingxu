@@ -129,13 +129,14 @@ class WindowsFrameSignatureTests(unittest.TestCase):
             self.assertNotIn(os.environ.get('PATH',''),search)
             self.assertEqual({path.name for path in directory.iterdir() if path.is_file()},{'owner.json'})
             self.assertFalse(session['owned'])
-from tools.make_video_fixtures import generate
+from tools.make_video_fixtures import generate, fixture_tools
 
 
-@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'FFmpeg and ffprobe required')
+@unittest.skipUnless(os.name=='nt' or (shutil.which('ffmpeg') and shutil.which('ffprobe')), 'FFmpeg and ffprobe required')
 class VideoFrameTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.ffmpeg,cls.ffprobe=fixture_tools()
         cls.media_temp = tempfile.TemporaryDirectory(prefix='yingxu-frame-fixtures-')
         cls.media = generate(Path(cls.media_temp.name).resolve())
 
@@ -188,7 +189,7 @@ class VideoFrameTests(unittest.TestCase):
             with self.subTest(name=name):
                 index = self.index(name); sid = index['id']
                 self.assertEqual(index['count'], count)
-                probe = json.loads(subprocess.check_output(['ffprobe','-v','error','-select_streams','v:0','-show_frames','-show_entries','frame=pts,best_effort_timestamp','-of','json',str(self.media/name)]))['frames']
+                probe = json.loads(subprocess.check_output([self.ffprobe,'-threads','1','-v','error','-select_streams','v:0','-show_frames','-show_entries','frame=pts,best_effort_timestamp','-of','json',str(self.media/name)]))['frames']
                 with closing(sqlite3.connect(self.service.sessions[sid]['directory']/'index.sqlite')) as db, db:
                     rows = db.execute('SELECT ordinal,pts FROM frames ORDER BY ordinal').fetchall()
                 self.assertEqual(rows, [(n, row.get('pts')) for n,row in enumerate(probe)])
@@ -198,7 +199,7 @@ class VideoFrameTests(unittest.TestCase):
                 if name=='duplicate-pts.mkv': self.assertEqual(len({row[1] for row in rows}),8)
                 # A separate whole-stream raw RGB decode is the oracle, including
                 # default display-matrix rotation. No seek or average FPS involved.
-                raw = subprocess.check_output(['ffmpeg','-v','error','-i',str(self.media/name),'-map','0:v:0','-an','-vf','format=rgb24','-fps_mode','passthrough','-f','rawvideo','-threads','1','pipe:1'])
+                raw = subprocess.check_output([self.ffmpeg,'-nostdin','-v','error','-threads','1','-filter_threads','1','-filter_complex_threads','1','-i',str(self.media/name),'-map','0:v:0','-an','-vf','format=rgb24','-fps_mode','passthrough','-f','rawvideo','-threads','1','pipe:1'])
                 width,height = (360,640) if name=='rotated.mp4' else (640,360)
                 stride = width*height*3
                 self.assertEqual(len(raw), stride*count)
@@ -334,7 +335,7 @@ class VideoFrameTests(unittest.TestCase):
             process=original_popen(*args,**kwargs);entered.set();return process
         def hold_source(job,session):
             self.service._process(job,session,[session['tools']['ffmpeg']['path'],'-re','-nostdin','-hide_banner',
-                '-loglevel','error','-i',str(session['path']),'-map','0:v:0','-an','-f','null','-'])
+                '-loglevel','error','-i',str(session['path']),'-map','0:v:0','-an','-threads','1','-f','null','-'])
         with patch.object(self.service,'_extract',side_effect=hold_source), \
                 patch('yingxu.video_frames.subprocess.Popen',side_effect=tracked_popen):
             task=self.service.frame(sid,{'ordinal':10})
@@ -374,9 +375,9 @@ class VideoFrameTests(unittest.TestCase):
                 output=self.app.video_review.output(task['id'])
                 manifest=json.loads(self.service.export_manifest(task['id']).read_text())
                 self.assertEqual((manifest['first_inclusive'],manifest['last_inclusive'],manifest['count']),(first,last,last-first+1))
-                raw_source=subprocess.check_output(['ffmpeg','-v','error','-i',str(self.media/name),'-map','0:v:0','-an',
+                raw_source=subprocess.check_output([self.ffmpeg,'-nostdin','-v','error','-threads','1','-filter_threads','1','-filter_complex_threads','1','-i',str(self.media/name),'-map','0:v:0','-an',
                     '-vf',f'select=between(n\\,{first}\\,{last}),setpts=N,format=rgb24','-fps_mode','passthrough','-f','rawvideo','-threads','1','pipe:1'])
-                raw_output=subprocess.check_output(['ffmpeg','-v','error','-i',str(output),'-map','0:v:0','-an','-vf','setpts=N,format=rgb24',
+                raw_output=subprocess.check_output([self.ffmpeg,'-nostdin','-v','error','-threads','1','-filter_threads','1','-filter_complex_threads','1','-i',str(output),'-map','0:v:0','-an','-vf','setpts=N,format=rgb24',
                     '-fps_mode','passthrough','-f','rawvideo','-threads','1','pipe:1'])
                 self.assertEqual(raw_output,raw_source)
                 self.assertEqual(manifest['audio'],'none')

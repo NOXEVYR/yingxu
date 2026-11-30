@@ -15,6 +15,7 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXED = (
+    'docs/release-0.4.45.md', 'tests/ai_call_mock_http.py', 'tests/aihub_mock_http.py',
     'README.md', 'RUNNING.md', 'LICENSE', 'AGENTS.md', 'API_CONTRACT.md', '.gitignore', '.gitattributes',
     'server.py', 'macos_app.py', 'launcher.pyw', 'start.vbs', 'Stop-YingXu.ps1', 'YingXu.exe',
     'desktop/RuntimeCheck.cs', 'desktop/Core.cs', 'desktop/Program.cs', 'desktop/Tests.cs', 'desktop/build.py',

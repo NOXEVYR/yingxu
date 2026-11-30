@@ -4,9 +4,11 @@ import {createRoot} from 'react-dom/client';
 import {Excalidraw,MainMenu,serializeAsJSON,loadFromBlob} from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import {createSceneTracker} from './scene-tracker.js';
+import {createBrushToolbar} from './brush-toolbar.js';
 
 let api=null,current='',composing=false,generation=0,pending=false,timer=null;
-const tracker=createSceneTracker(),root=createRoot(document.getElementById('root'));
+const mount=document.getElementById('root');
+const tracker=createSceneTracker(),root=createRoot(mount),brush=createBrushToolbar(mount);
 const post=(type,extra={})=>parent.postMessage({type,...extra},location.origin);
 const elements=()=>api?.getSceneElementsIncludingDeleted?.() || api?.getSceneElements() || [];
 const cancel=()=>{if(timer!==null){clearTimeout(timer);timer=null;}};
@@ -30,10 +32,10 @@ window.addEventListener('message',async event=>{
     const value=event.data.value;
     const scene=await loadFromBlob(new Blob([value],{type:'application/json'}),null,null);
     if(seq!==generation)return;
-    cancel();current=value;api=null;pending=false;tracker.reset();
+    cancel();current=value;api=null;brush.setAPI(null);pending=false;tracker.reset();
     root.render(<Excalidraw key={seq} initialData={{...scene,scrollToContent:true}} langCode="zh-CN"
-      excalidrawAPI={value=>{api=value;}}
-      onChange={(elements,state,files)=>{if(tracker.changed(elements,state,files)){pending=true;schedule();}}}
+      excalidrawAPI={value=>{api=value;brush.setAPI(value);}}
+      onChange={(elements,state,files)=>{brush.sync(state);if(tracker.changed(elements,state,files)){pending=true;schedule();}}}
       validateEmbeddable={false} onLinkOpen={(element,event)=>event.preventDefault()}
       UIOptions={{canvasActions:{loadScene:false,saveToActiveFile:false,export:false,saveAsImage:false,toggleTheme:false}}}
     ><MainMenu><MainMenu.DefaultItems.ClearCanvas/><MainMenu.DefaultItems.ChangeCanvasBackground/></MainMenu></Excalidraw>);

@@ -2,14 +2,40 @@
 import argparse
 import json
 from pathlib import Path
-import shutil
 import subprocess
+import sys
+
+if __package__ in (None, ''):
+    source_root=Path(__file__).resolve().parents[1]
+    if not (source_root/'yingxu/runtime.py').is_file():
+        raise RuntimeError('Run this fixture tool from the complete candidate source tree.')
+    sys.path.insert(0,str(source_root))
+
+from yingxu.runtime import frame_tool_paths
+
+
+def fixture_tools():
+    """Use the same verified tool pair as frame inspection; Windows never uses PATH."""
+    ffmpeg, ffprobe = frame_tool_paths()
+    if not ffmpeg or not ffprobe:
+        raise RuntimeError('Fixture generation requires the verified FFmpeg/ffprobe runtime pair.')
+    return ffmpeg, ffprobe
+
+
+def bounded_command(ffmpeg, arguments):
+    """Bound every input decoder, the output encoder and filter pools to one thread."""
+    command = [ffmpeg, '-nostdin', '-hide_banner', '-loglevel', 'error', '-n',
+               '-filter_threads', '1', '-filter_complex_threads', '1']
+    for argument in arguments[:-1]:
+        if argument == '-i':
+            command.extend(['-threads', '1'])
+        command.append(argument)
+    return command + ['-threads', '1', arguments[-1]]
 
 
 def generate(destination):
     destination=Path(destination).resolve();destination.mkdir(parents=True,exist_ok=True)
-    ffmpeg=shutil.which('ffmpeg')
-    if not ffmpeg:raise RuntimeError('FFmpeg is required only for fixture generation.')
+    ffmpeg,probe=fixture_tools()
     # FFmpeg/fontconfig resolves an installed sans font; nothing is downloaded.
     label="drawtext=font='sans':text='CFR 24fps  frame %{n}  %{pts\\:hms}':fontcolor=white:fontsize=24:x=20:y=24:box=1:boxcolor=black"
     commands=[
@@ -21,12 +47,11 @@ def generate(destination):
         ['-display_rotation:v:0','90','-i',str(destination/'cfr.mp4'),'-c','copy',str(destination/'rotated.mp4')],
         ['-i',str(destination/'cfr.mp4'),'-an','-vf','setpts=floor(N/2)*2/(24*TB)','-frames:v','16','-fps_mode','passthrough','-c:v','ffv1',str(destination/'duplicate-pts.mkv')],
     ]
-    for command in commands:subprocess.run([ffmpeg,'-hide_banner','-loglevel','error','-n',*command],check=True,timeout=90)
-    probe=shutil.which('ffprobe')
-    if probe:
-        for name in ('cfr','vfr'):
-            value=subprocess.check_output([probe,'-v','error','-select_streams','v:0','-show_entries','frame=best_effort_timestamp_time','-of','json',str(destination/(name+'.mp4'))])
-            (destination/(name+'-pts.json')).write_bytes(value)
+    for command in commands:
+        subprocess.run(bounded_command(ffmpeg,command),check=True,timeout=90,capture_output=True)
+    for name in ('cfr','vfr'):
+        value=subprocess.check_output([probe,'-threads','1','-v','error','-select_streams','v:0','-show_entries','frame=best_effort_timestamp_time','-of','json',str(destination/(name+'.mp4'))],timeout=30)
+        (destination/(name+'-pts.json')).write_bytes(value)
     return destination
 
 

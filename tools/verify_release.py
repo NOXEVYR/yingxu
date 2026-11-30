@@ -344,7 +344,7 @@ def check_media(port, root, base, interpreter, environment):
     code = 'from PIL import Image;import sys;Image.new("RGB",(960,540),(64,128,192)).save(sys.argv[1])'
     subprocess.run([interpreter, '-B', '-c', code, str(png)], env=environment, check=True)
     ffmpeg = root / 'runtime/ffmpeg/bin/ffmpeg.exe'
-    subprocess.run([str(ffmpeg), '-nostdin', '-hide_banner', '-loglevel', 'error', '-loop', '1', '-i', str(png),
+    subprocess.run([str(ffmpeg), '-nostdin', '-hide_banner', '-loglevel', 'error', '-filter_threads', '1', '-filter_complex_threads', '1', '-threads', '1', '-loop', '1', '-i', str(png),
                     '-t', '1', '-c:v', 'libx264', '-threads', '1', '-pix_fmt', 'yuv420p', str(video)],
                    env=environment, capture_output=True, check=True, timeout=30)
     bootstrap = request(port, 'GET', '/api/bootstrap')
@@ -417,7 +417,7 @@ def check_video_frames(port, root, base, data, environment):
     ffmpeg, ffprobe = tools / 'ffmpeg.exe', tools / 'ffprobe.exe'
     assert ffmpeg.is_file() and ffprobe.is_file()
     source = base / '逐帧 中文 空间.mp4'
-    subprocess.run([str(ffmpeg), '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+    subprocess.run([str(ffmpeg), '-nostdin', '-v', 'error', '-filter_threads', '1', '-filter_complex_threads', '1', '-threads', '1', '-f', 'lavfi', '-i',
                     'testsrc2=size=160x90:rate=24:duration=2', '-c:v', 'libx264',
                     '-threads', '1', '-pix_fmt', 'yuv420p', str(source)],
                    env=environment, check=True, capture_output=True, timeout=30)
@@ -474,7 +474,7 @@ def check_video_frames(port, root, base, data, environment):
     assert [int(frame['pts']) * tb for frame in probe['frames']] == [Fraction(n, 24) for n in range(5)]
 
     def pixels(path):
-        return subprocess.check_output([str(ffmpeg), '-v', 'error', '-i', str(path), '-map', '0:v:0',
+        return subprocess.check_output([str(ffmpeg), '-v', 'error', '-filter_threads', '1', '-filter_complex_threads', '1', '-threads', '1', '-i', str(path), '-map', '0:v:0',
             '-an', '-vf', 'format=rgb24', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-threads', '1', 'pipe:1'],
             env=environment, timeout=30)
 

@@ -113,8 +113,9 @@ def create_video(runtime: Path, destination: Path) -> dict:
         raise FileNotFoundError(f"The extracted release runtime has no FFmpeg: {ffmpeg}")
     command = [
         str(ffmpeg), "-hide_banner", "-loglevel", "error", "-y",
+        "-filter_threads", "1", "-filter_complex_threads", "1", "-threads", "1",
         "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=25", "-t", "30",
-        "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "29",
+        "-an", "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-crf", "29",
         "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(destination),
     ]
     result = subprocess.run(command, capture_output=True, timeout=60, check=False,

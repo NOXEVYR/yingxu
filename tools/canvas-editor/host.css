@@ -1,7 +1,13 @@
 html,body,#root{margin:0;width:100%;height:100%;overflow:hidden}
+body{display:flex;flex-direction:column}
+#root{flex:1;min-height:0;height:auto}
+.yingxu-brush-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:4px 8px;border-bottom:1px solid #c0c7c4;background:#f1f5f3;color:#26372d;font:12px system-ui,sans-serif}
+.yingxu-brush-toolbar label{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.yingxu-brush-toolbar select,.yingxu-brush-toolbar input{min-height:27px;font:inherit}
+.yingxu-brush-toolbar input[type=color]{box-sizing:border-box;width:36px;padding:1px 2px}
 .excalidraw{--color-primary:#466d57;--color-primary-darker:#365443}
 .excalidraw .library-button{display:none}
 /* Embedded narrow workspaces use Excalidraw's mobile property panel. Keep it compact. */
-.excalidraw .App-bottom-bar>.Island{width:min(300px,100%);min-width:0;max-width:100%;max-height:70%;overflow:hidden}
+.excalidraw .App-bottom-bar>.Island{width:min(300px,100%);min-width:0;max-width:100%;max-height:70%;overflow-y:auto}
 .excalidraw .App-mobile-menu{min-height:0;overscroll-behavior:contain}
 .excalidraw .App-menu__left{max-height:calc(100% - 96px);overscroll-behavior:contain}

@@ -140,6 +140,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS projects(
               id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',
               color TEXT DEFAULT '#b6c7ae',root TEXT UNIQUE NOT NULL,created TEXT,updated TEXT);
+            CREATE TABLE IF NOT EXISTS project_creation_requests(
+              request_id TEXT PRIMARY KEY,input_digest TEXT NOT NULL,
+              project_id TEXT NOT NULL REFERENCES projects(id));
             CREATE TABLE IF NOT EXISTS sources(
               id TEXT PRIMARY KEY,project_id TEXT REFERENCES projects(id),path TEXT NOT NULL,
               category TEXT NOT NULL,is_file INTEGER NOT NULL,UNIQUE(project_id,path));
@@ -244,6 +247,23 @@ class Store:
         return rows
 
     def create_project(self, name, description='', *, folder_id=None, untitled=False):
+        project, _ = self._create_project(name, description, folder_id=folder_id, untitled=untitled)
+        return project
+
+    def create_project_request(self, data):
+        request_id = data['request_id']
+        if not isinstance(request_id, str) or not re.fullmatch(r'[0-9a-f]{32}', request_id):
+            raise UserError('项目创建请求 ID 必须是 32 位小写十六进制字符。')
+        inputs = {'description': data.get('description', ''), 'folder_id': data.get('folder_id')}
+        if 'name' in data:
+            inputs['name'] = data['name']
+        encoded = json.dumps(inputs, sort_keys=True, separators=(',', ':')).encode('ascii')
+        digest = hashlib.sha256(encoded).hexdigest()
+        return self._create_project(inputs.get('name', ''), inputs['description'],
+                                    folder_id=inputs['folder_id'], untitled='name' not in inputs,
+                                    request=(request_id, digest))
+
+    def _create_project(self, name, description, *, folder_id, untitled, request=None):
         name = '未命名项目' if untitled else safe_name(name)
         if len(str(description)) > 4000:
             raise UserError('项目简介最多4000字。')
@@ -253,12 +273,22 @@ class Store:
         root = None
         made_dirs=[];readme=None
         with self.lock:
-            storage_root = self.project_storage.validated_root() if hasattr(self, 'project_storage') else clean_path(self.project_root)
             try:
                 with self.connection() as db:
-                    # Reserve the write transaction before checking the category:
-                    # a concurrent deletion cannot orphan the newly created project.
+                    # The request lookup, category check and project insert share the write transaction.
                     db.execute('BEGIN IMMEDIATE')
+                    if request is not None:
+                        previous = db.execute(
+                            'SELECT input_digest,project_id FROM project_creation_requests WHERE request_id=?',
+                            (request[0],)).fetchone()
+                        if previous is not None:
+                            if previous['input_digest'] != request[1]:
+                                raise UserError('项目创建请求 ID 已用于不同的输入。', 409)
+                            try:
+                                return self._project(db, previous['project_id']), False
+                            except UserError as error:
+                                raise UserError('原项目已移入回收站，无法重试创建。', 409) from error
+                    storage_root = self.project_storage.validated_root() if hasattr(self, 'project_storage') else clean_path(self.project_root)
                     parent = project_parent(db, storage_root, folder_id, made_dirs)
                     if untitled:
                         occupied = {row[0].casefold() for row in db.execute('SELECT name FROM projects')}
@@ -285,6 +315,10 @@ class Store:
                     db.execute('INSERT INTO sources VALUES(?,?,?,?,?)', (uid(),pid,str(root),'references',0))
                     if folder_id is not None:
                         db.execute('INSERT INTO project_library_entries(project_id,folder_id) VALUES(?,?)',(pid,folder_id))
+                    if request is not None:
+                        db.execute('INSERT INTO project_creation_requests(request_id,input_digest,project_id) VALUES(?,?,?)',
+                                   (*request, pid))
+                    return self._project(db, pid), True
             except BaseException:
                 # Only the file and empty directories created by this attempt.
                 # Unknown files are retained; never recursively remove a project.
@@ -295,7 +329,6 @@ class Store:
                     try:directory.rmdir()
                     except OSError:pass
                 raise
-        return self.get_project(pid)
 
     @staticmethod
     def item_dict(row,brief=False):

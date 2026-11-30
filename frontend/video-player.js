@@ -71,7 +71,7 @@
       <div class="video-message" role="status"><p></p>${button('retry','replay','重新加载视频','','hidden')}</div>
       <div class="video-notice" role="status" hidden></div>
       <div class="video-control-hit-area" aria-hidden="true"></div>
-      <div class="video-controls"><div class="video-timeline"><div class="video-buffered" aria-hidden="true"></div><input class="video-seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="播放位置"><output class="video-hover-time" hidden></output></div>
+      <div class="video-controls"><div class="video-timeline"><div class="video-buffered" aria-hidden="true"></div><input class="video-seek" type="range" min="0" max="1" step="0.001" value="0" aria-label="播放位置" aria-keyshortcuts="ArrowLeft ArrowRight Shift+ArrowLeft Shift+ArrowRight Home End PageUp PageDown"><output class="video-hover-time" hidden></output></div>
       <div class="video-buttons">${button('play','play','播放','Space / K','aria-keyshortcuts="Space K"')}${button('back','back','后退 5 秒','←；Shift+← 30 秒','aria-keyshortcuts="ArrowLeft Shift+ArrowLeft"')}${button('forward','forward','前进 5 秒','→；Shift+→ 30 秒','aria-keyshortcuts="ArrowRight Shift+ArrowRight"')}
       <button type="button" class="video-time" data-command="goto" title="跳转时间 · G" aria-label="输入时间定位" aria-keyshortcuts="G">00:00:00.000 / —</button><span class="video-spacer"></span>
       ${button('mute','volume','静音','M','aria-keyshortcuts="M" aria-pressed="false"')}<input class="video-volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="音量" title="音量 · ↑ / ↓">
@@ -167,7 +167,7 @@
       restart:()=>{seek(0);play();closePanel();},retry:()=>{pendingRestore=snapshot();started=false;status('正在重新打开视频…');video.load();},
       pip:async()=>{try{if(document.pictureInPictureElement===video)await document.exitPictureInPicture();else await video.requestPictureInPicture();}catch(_){notify('当前环境未能打开画中画。');}}
     };
-    on(screen,'click',event=>{const node=event.target.closest('[data-command]');if(!node||node.disabled)return;commands[node.dataset.command]?.();if(!panel.contains(node)&&!['more','goto','captions'].includes(node.dataset.command))screen.focus({preventScroll:true});reveal();});
+    on(screen,'click',event=>{const node=event.target.closest('[data-command]');if(!node||node.disabled)return;commands[node.dataset.command]?.();if(!controls.contains(node)&&!panel.contains(node)&&!['more','goto','captions'].includes(node.dataset.command))screen.focus({preventScroll:true});reveal();});
     on($('.video-goto-form'),'submit',event=>{event.preventDefault();goto();});
     on(video,'click',event=>{if(!panel.hidden){closePanel();return;}clearTimeout(clickTimer);if(event.detail<2)clickTimer=setTimeout(toggle,220);});
     on(video,'dblclick',event=>{event.preventDefault();clearTimeout(clickTimer);fullscreen();});
@@ -176,6 +176,20 @@
     function beginScrub(){if(scrubbing||seekbar.disabled)return;wasPlaying=!video.paused;scrubStart=video.currentTime;scrubbing=true;video.pause();reveal();}
     function finishScrub(cancel=false){if(!scrubbing)return;const resume=wasPlaying;seek(cancel?scrubStart:Number(seekbar.value));scrubbing=false;if(resume)play();update();reveal();}
     on(seekbar,'pointerdown',beginScrub);on(seekbar,'input',()=>{beginScrub();if(Number.isFinite(video.duration))video.currentTime=Number(seekbar.value);update();});on(seekbar,'change',()=>finishScrub());
+    on(seekbar,'keydown',event=>{
+      if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.ctrlKey||event.metaKey||event.altKey||scrubbing||seekbar.disabled||!Number.isFinite(video.duration)||video.duration<=0)return;
+      let target;
+      if(event.key==='ArrowLeft')target=video.currentTime-(event.shiftKey?30:5);
+      else if(event.key==='ArrowRight')target=video.currentTime+(event.shiftKey?30:5);
+      else if(event.key==='PageUp')target=video.currentTime+30;
+      else if(event.key==='PageDown')target=video.currentTime-30;
+      else if(event.key==='Home')target=0;
+      else if(event.key==='End')target=video.duration;
+      else return;
+      // Suppress the range's default input/change path: discrete keyboard seeks
+      // keep play/pause state and must not restart playback at the end.
+      event.preventDefault();event.stopPropagation();seek(target);
+    });
     on(window,'pointerup',()=>finishScrub());on(window,'pointercancel',()=>finishScrub(true));on(seekbar,'blur',()=>finishScrub());
     on(seekbar,'pointermove',event=>{if(!Number.isFinite(video.duration))return;const r=seekbar.getBoundingClientRect(),fraction=clamp((event.clientX-r.left)/r.width,0,1),label=$('.video-hover-time');label.textContent=time(fraction*video.duration);label.style.left=`${clamp(fraction*100,8,92)}%`;label.hidden=false;});
     on(seekbar,'pointerleave',()=>{$('.video-hover-time').hidden=true;});
