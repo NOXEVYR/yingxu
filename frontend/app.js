@@ -672,6 +672,7 @@ async function newFolderDialog(location = null) {
 function hideMenu(restoreFocus = false) { const anchor = state.menu?.anchor; $('#resourceMenu').hidden = true; state.menu = null; if (restoreFocus) anchor?.focus(); }
 function menuCommands(kind,item,count,busy) {
   const create = [['new-note','新建笔记','script'],['new-folder',kind === 'folder' ? '新建子文件夹' : '新建文件夹','folder'],['new-canvas','新建画板','board'],['new-xmind','新建 XMind 思维导图','board']];
+  const copy = state.bootstrap?.capabilities?.clipboard_file_copy ? [['copy-files',count > 1 ? `复制（${count} 项）` : '复制','copy']] : [];
   let commands;
   if (kind === 'reader') commands = [['return-list','返回列表','left']];
   else if (kind === 'location') commands = [...create,null,['paste-files','粘贴文件','copy','Ctrl+V'],null,['reveal-location','在资源管理器中打开','folder']];
@@ -679,8 +680,8 @@ function menuCommands(kind,item,count,busy) {
   else if (kind === 'project') commands = [['new-note','新建笔记','script'],['new-xmind','新建 XMind 思维导图','board'],null,['rename-project','重命名项目','file'],['classify-project','移到项目分类…','folder'],null,['reveal-project','在资源管理器中打开','folder'],null,['trash-project','移入回收站','trash']];
   else if (kind === 'workflow-skill') commands = [['open-workflow-skill','打开 SKILL','skills'],...(state.bootstrap?.capabilities?.skill_organization ? [['organize-skill','分类、标签与备注…','folder']] : [])];
   else if (kind === 'skill') commands = [['open-skill','打开 SKILL','skills'],...(state.bootstrap?.capabilities?.skill_organization && state.bootstrap?.capabilities?.skill_collections ? [['organize-skill','分类、标签与备注…','folder']] : []),['reveal-skill','在资源管理器中显示','folder'],null,['trash-skill',item?.editable ? '删除自建 SKILL' : '隐藏这个 SKILL','trash']];
-  else if (count > 1) commands = [['batch-tags',`添加标签（${count} 项）`,'plus'],['batch-status',`修改状态（${count} 项）`,'check'],['group-items',`合为素材组（${count} 项）`,'folder'],null,['move-items',`移动 ${count} 项…`,'move'],null,['trash-items',`移入回收站（${count} 项）`,'trash','Del']];
-  else commands = [['open-item','打开','file'],['reveal-item','在资源管理器中显示','folder'],null,['batch-tags','添加标签…','plus'],['batch-status','修改制作状态…','check'],['move-items','移动到…','move'],['rename-item','重命名文件','file'],null,['trash-items','移入回收站','trash','Del']];
+  else if (count > 1) commands = [...copy,['batch-tags',`添加标签（${count} 项）`,'plus'],['batch-status',`修改状态（${count} 项）`,'check'],['group-items',`合为素材组（${count} 项）`,'folder'],null,['move-items',`移动 ${count} 项…`,'move'],null,['trash-items',`移入回收站（${count} 项）`,'trash','Del']];
+  else commands = [['open-item','打开','file'],['reveal-item','在资源管理器中显示','folder'],...copy,null,['batch-tags','添加标签…','plus'],['batch-status','修改制作状态…','check'],['move-items','移动到…','move'],['rename-item','重命名文件','file'],null,['trash-items','移入回收站','trash','Del']];
   return commands.map(command => command && [...command,busy && !/^(open-|reveal-)/.test(command[0])]);
 }
 function showMenu(anchor,kind,id,point = null) {
@@ -734,6 +735,11 @@ async function runMenu(command,context) {
     if (command === 'rename-project') return projectRenameDialog(id); if (command === 'rename-folder') return folderRenameDialog(id);
     if (command === 'rename-item') { await openItem(id); if (String(activeTab()?.id) === String(id)) return renameDialog(); return; }
     const ids = context.ids || (state.selectedIds.has(String(id)) ? [...state.selectedIds] : [id]);
+    if (command === 'copy-files') {
+      const {count} = await api('/api/clipboard/copy',{method:'POST',body:{project_id:context.projectId,ids}});
+      toast(`已复制 ${count} 个文件，可在映序的文件夹或资源管理器中粘贴。`);
+      return;
+    }
     if (command === 'batch-tags' || command === 'batch-status') return batchPropertiesDialog(ids,command === 'batch-status' ? 'status' : 'tags');
     if (command === 'group-items') return groupController()?.create(ids); if (command === 'manage-groups') return groupController()?.open();
     if (command === 'move-items') return moveDialog(ids); if (command === 'trash-items') return trashItems(ids);

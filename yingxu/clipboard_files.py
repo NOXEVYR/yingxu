@@ -1,4 +1,4 @@
-"""Read files or bitmap clipboard formats only on an explicit paste request."""
+"""Transfer files and images only on an explicit copy or paste request."""
 import io
 import os
 import sys
@@ -6,6 +6,84 @@ from .store import UserError
 
 MAX_IMAGE_PIXELS = 40000000
 MAX_IMAGE_BYTES = 64 * 1024 * 1024
+MAX_CLIPBOARD_FILES = 128
+CF_HDROP = 15
+
+
+def write_files(paths):
+    """Publish local files in Explorer's native copy format."""
+    if os.name != 'nt':
+        raise UserError('当前系统不支持复制素材文件。', 501)
+
+    import ctypes
+    from ctypes import wintypes
+    import struct
+
+    # DROPFILES is 20 bytes; fWide marks the following double-NUL-terminated list.
+    drop_files = struct.pack('<IiiII', 20, 0, 0, 0, 1)
+    names = ('\0'.join(map(str, paths)) + '\0\0').encode('utf-16-le', errors='surrogatepass')
+    user = ctypes.WinDLL('user32')
+    kernel = ctypes.WinDLL('kernel32')
+    user.CreateWindowExW.argtypes = [
+        wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+    ]
+    user.CreateWindowExW.restype = wintypes.HWND
+    user.DestroyWindow.argtypes = [wintypes.HWND]
+    user.OpenClipboard.argtypes = [wintypes.HWND]
+    user.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    user.SetClipboardData.restype = wintypes.HANDLE
+    user.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
+    user.RegisterClipboardFormatW.restype = wintypes.UINT
+    kernel.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+    kernel.GlobalAlloc.restype = wintypes.HGLOBAL
+    kernel.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    kernel.GlobalLock.restype = wintypes.LPVOID
+    kernel.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    kernel.GlobalFree.argtypes = [wintypes.HGLOBAL]
+    kernel.GlobalFree.restype = wintypes.HGLOBAL
+
+    preferred_effect = user.RegisterClipboardFormatW('Preferred DropEffect')
+    # EmptyClipboard needs a real owner. Use a hidden, message-only window
+    # on this thread and supply all data immediately.
+    window = user.CreateWindowExW(0, 'STATIC', None, 0, 0, 0, 0, 0, wintypes.HWND(-3), None, None, None)
+    if not preferred_effect or not window:
+        if window:
+            user.DestroyWindow(window)
+        raise UserError('无法准备系统剪贴板，请重试。', 503)
+
+    blocks = {}
+    try:
+        for fmt, payload in ((preferred_effect, struct.pack('<I', 1)), (CF_HDROP, drop_files + names)):
+            block = kernel.GlobalAlloc(0x0002, len(payload))  # GMEM_MOVEABLE
+            if not block:
+                raise UserError('无法准备剪贴板文件列表，请重试。', 503)
+            blocks[fmt] = block
+            pointer = kernel.GlobalLock(block)
+            if not pointer:
+                raise UserError('无法准备剪贴板文件列表，请重试。', 503)
+            try:
+                ctypes.memmove(pointer, payload, len(payload))
+            finally:
+                kernel.GlobalUnlock(block)
+
+        if not user.OpenClipboard(window):
+            raise UserError('剪贴板正被占用，请稍后再复制。', 409)
+        try:
+            if not user.EmptyClipboard():
+                raise UserError('无法打开剪贴板进行写入，请重试。', 503)
+            for fmt, block in list(blocks.items()):
+                if not user.SetClipboardData(fmt, block):
+                    user.EmptyClipboard()
+                    raise UserError('文件未能写入剪贴板，请重试。', 503)
+                del blocks[fmt]  # Windows owns the published memory.
+        finally:
+            user.CloseClipboard()
+    finally:
+        for block in blocks.values():
+            kernel.GlobalFree(block)
+        user.DestroyWindow(window)
 
 
 class _BoundedPNG(io.BytesIO):
@@ -85,9 +163,9 @@ def read_files():
         if not user.OpenClipboard(None):
             raise UserError('剪贴板正被占用，请稍后再粘贴。', 409)
         try:
-            handle = user.GetClipboardData(15)  # CF_HDROP, never interpret text as paths.
+            handle = user.GetClipboardData(CF_HDROP)  # Never interpret text as paths.
             count = shell.DragQueryFileW(handle, 0xffffffff, None, 0) if handle else 0
-            if count > 128:raise UserError('一次最多粘贴 128 个文件。')
+            if count > MAX_CLIPBOARD_FILES:raise UserError('一次最多粘贴 128 个文件。')
             result = []
             for index in range(count):
                 length = shell.DragQueryFileW(handle, index, None, 0)
@@ -102,6 +180,6 @@ def read_files():
         from Foundation import NSURL
         values = NSPasteboard.generalPasteboard().readObjectsForClasses_options_(
             [NSURL], {NSPasteboardURLReadingFileURLsOnlyKey: True}) or []
-        if len(values) > 128:raise UserError('一次最多粘贴 128 个文件。')
+        if len(values) > MAX_CLIPBOARD_FILES:raise UserError('一次最多粘贴 128 个文件。')
         return [str(value.path()) for value in values if value.isFileURL()]
     raise UserError('当前系统不支持文件剪贴板，请使用导入或拖放。')
