@@ -2,6 +2,7 @@
 import io
 import http.client
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -163,6 +164,65 @@ class ClipboardImageImportTests(unittest.TestCase):
                 files.assert_called_once(); images.assert_called_once()
         finally:
             server.shutdown(); server.server_close(); thread.join()
+
+    @unittest.skipUnless(os.name == 'nt', 'file clipboard copy is enabled on Windows')
+    def test_file_copy_writes_only_the_resolved_batch_of_an_authorized_request(self):
+        foreign = self.app.store.create_project('另一个合成剪贴板项目')
+        source_paths = [self.root/'合成素材.png', self.root/'合成文字.md', self.root/'其他项目.md']
+        for path, content in zip(source_paths, [self.png, b'second file', b'foreign file']):
+            path.write_bytes(content)
+        with patch.object(clipboard_files, 'read_files', return_value=list(map(str, source_paths[:2]))):
+            items = self.app.paste_clipboard(self.target)['items']
+        with patch.object(clipboard_files, 'read_files', return_value=[str(source_paths[2])]):
+            foreign_item = self.app.paste_clipboard({'project_id': foreign['id'], 'category': 'scripts'})['items'][0]
+
+        project_paths = [Path(item['path']).resolve() for item in items]
+        body = {'project_id': self.pid, 'ids': [item['id'] for item in items]}
+        server = Server(('127.0.0.1', 0), self.app)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+
+        def request(method='POST', route='/api/clipboard/copy', payload=body, headers=None):
+            request_headers = {'X-YingXu-Token': self.app.token} if headers is None else headers
+            connection = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=10)
+            try:
+                connection.request(method, route, body=json.dumps(payload) if method == 'POST' else None,
+                                   headers={'Content-Type': 'application/json', **request_headers})
+                response = connection.getresponse()
+                return response.status, response.read()
+            finally:
+                connection.close()
+
+        try:
+            with patch.object(clipboard_files, 'write_files') as writer:
+                self.assertEqual(request(method='GET')[0], 404)
+                self.assertEqual(request(headers={})[0], 403)
+                self.assertEqual(request(headers={'X-YingXu-Token': self.app.token,
+                                                  'Origin': 'https://example.invalid'})[0], 403)
+                self.assertEqual(request(route='/api/clipboard/copy?unknown=1')[0], 400)
+                for invalid in (
+                    {**body, 'paths': [str(source_paths[0])]},
+                    {'project_id': self.pid},
+                    {**body, 'ids': ['invalid']},
+                    {**body, 'ids': [items[0]['id'], '0'*32]},
+                    {**body, 'ids': [items[0]['id'], foreign_item['id']]},
+                ):
+                    status, _ = request(payload=invalid)
+                    with self.subTest(status=status, fields=list(invalid)):
+                        self.assertIn(status, (400, 403, 404))
+                writer.assert_not_called()
+
+                status, content = request()
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(content), {'count': 2})
+                writer.assert_called_once()
+                self.assertEqual(list(writer.call_args.args[0]), project_paths)
+                self.assertEqual([path.read_bytes() for path in project_paths], [self.png, b'second file'])
+                self.assertEqual([path.read_bytes() for path in source_paths], [self.png, b'second file', b'foreign file'])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
 
 
 if __name__ == '__main__':

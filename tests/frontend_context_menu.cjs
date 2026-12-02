@@ -50,6 +50,43 @@ test('right click shows an action list and reveals clicked file without replacin
   assert.equal(s.app.state.activeKey,'file:editing');assert.equal(s.app.state.tabs[0].draft,'unsaved');
 });
 
+test('Copy in the file context menu sends the clicked file or the captured selection',async()=>{
+  for (const [clicked,label,ids] of [['c','复制',['c']],['a','复制（2 项）',['a','b']]]) {
+    const s=setup(), draft={key:'file:editing',dirty:true,draft:'unsaved'};
+    Object.assign(s.app.state,{
+      projectId:'original-project',items:[{id:'a'},{id:'b'},{id:'c'}],selectedIds:new Set(['a','b']),
+      activeKey:draft.key,tabs:[draft],bootstrap:{capabilities:{clipboard_file_copy:true}},
+    });
+    vm.runInContext('api=async (...args)=>{calls.push(args);return {count:args[1].body.ids.length};};toast=()=>{};',s.context);
+    const file=s.element('.resource-card[data-item],.resource-row[data-item]',clicked);
+    s.listeners.get('contextmenu')(s.event(file));
+    const menu=s.node('#resourceMenu');
+    assert.match(menu.innerHTML,/data-menu-command="copy-files"/);
+    assert.ok(menu.innerHTML.includes('<span>'+label+'</span>'));
+
+    s.app.state.projectId='different-project';
+    s.app.state.selectedIds=new Set(['b']);
+    const button=s.element('[data-menu-command]','copy-files');
+    button.dataset.menuCommand='copy-files';
+    await s.listeners.get('click')(s.event(button));
+    await new Promise(setImmediate);
+
+    assert.deepEqual(JSON.parse(JSON.stringify(s.calls)),[
+      ['/api/clipboard/copy',{method:'POST',body:{project_id:'original-project',ids}}],
+    ]);
+    assert.equal(menu.hidden,true);
+    assert.equal(s.app.state.tabs[0],draft);
+    assert.equal(draft.draft,'unsaved');
+  }
+});
+
+test('file Copy is offered only by a backend with file clipboard support',()=>{
+  const s=setup(),file=s.element('.resource-card[data-item],.resource-row[data-item]','a');
+  s.app.state.bootstrap={capabilities:{}};
+  s.listeners.get('contextmenu')(s.event(file));
+  assert.doesNotMatch(s.node('#resourceMenu').innerHTML,/data-menu-command="copy-files"/);
+});
+
 test('folder menu distinguishes workbench navigation from Windows folder opening',async()=>{
   const s=setup();s.app.state.projectId='project';
   s.listeners.get('contextmenu')(s.event(s.element('[data-folder-open]','nested','data-folder-open')));

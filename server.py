@@ -143,7 +143,7 @@ class Application:
         return {'app':'yingxu','version':__version__,'build_revision':__build__,'token':self.token,'settings':self.settings.get(),
           'project_root':str(self.store.project_root),'data_root':str(self.store.data_root),
           'categories':[{'key':k,'label':v[0]} for k,v in CATEGORIES.items()], 'statuses':STATUSES,
-          'capabilities':{'project_file_sync':True,'lazy_markdown':True,'document_search':True,'maintenance':True,'thumbnails':image_support(), 'image_thumbnails':image_support(),'ffmpeg':bool(self.thumbnails.ffmpeg),'docx_edit':True,'platform':sys.platform,'native_picker':os.name=='nt' or self.native_picker is not None,'skills':True,'project_context':True,'folders':True,'trash':True,'move_files':True,'trash_delete':True,'settings':True,'external_open':True,'project_library':True,'project_storage':True,'global_search':True,'resource_groups':True,'manual_update_check':True,'automatic_updates':True,'skill_collections':True,'skill_organization':True,'incremental_handoff':True,'mcp_project_read':True,'ai_collaboration_tasks':True,'ai_tool_calls':True,'ai_hub_source_execution':True}}
+          'capabilities':{'project_file_sync':True,'lazy_markdown':True,'document_search':True,'maintenance':True,'thumbnails':image_support(), 'image_thumbnails':image_support(),'ffmpeg':bool(self.thumbnails.ffmpeg),'docx_edit':True,'platform':sys.platform,'native_picker':os.name=='nt' or self.native_picker is not None,'skills':True,'project_context':True,'folders':True,'trash':True,'move_files':True,'trash_delete':True,'settings':True,'external_open':True,'project_library':True,'project_storage':True,'global_search':True,'resource_groups':True,'manual_update_check':True,'automatic_updates':True,'skill_collections':True,'skill_organization':True,'incremental_handoff':True,'mcp_project_read':True,'ai_collaboration_tasks':True,'ai_tool_calls':True,'ai_hub_source_execution':True,'clipboard_file_copy':os.name=='nt'}}
 
     def changed(self,project_id=None):
         with self.store.connection() as db:
@@ -246,6 +246,28 @@ class Application:
                 explorer=Path(os.environ.get('WINDIR','C:/Windows'))/'explorer.exe'
                 subprocess.Popen([str(explorer),str(path)],creationflags=subprocess.CREATE_NO_WINDOW)
         return {'ok':True,'focus_folder':str(path)}
+
+    def copy_clipboard(self, data):
+        from yingxu.clipboard_files import MAX_CLIPBOARD_FILES, write_files
+
+        if set(data) != {'project_id', 'ids'}:
+            raise UserError('复制素材参数无效。')
+        project_id, ids = data['project_id'], data['ids']
+        if not isinstance(ids, list) or not ids or len(ids) > MAX_CLIPBOARD_FILES:
+            raise UserError(f'请选择要复制的素材，一次最多复制 {MAX_CLIPBOARD_FILES} 个文件。')
+        if any(not isinstance(value, str) or not re.fullmatch('[a-f0-9]{32}', value)
+               for value in [project_id, *ids]):
+            raise UserError('复制素材参数无效。')
+
+        with self.store.lock:
+            paths = {}
+            for item_id in dict.fromkeys(ids):
+                item = self.store.get_item(item_id)
+                if item['project_id'] != project_id:
+                    raise UserError('所选素材不在当前项目中。', 404)
+                paths[self.store.resolve_item_path(item)] = None
+            write_files(list(paths))
+        return {'count': len(paths)}
 
     def paste_clipboard(self,data):
         import io
@@ -1074,6 +1096,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.app.context.request(data['project_id']);return self.json(result)
                 if path=='/api/items':
                     item=self.app.store.create_item(data);self.app.context.request(item['project_id']);return self.json(item,201)
+                if path=='/api/clipboard/copy':
+                    if parsed.query:raise UserError('复制素材不接受查询参数。')
+                    return self.json(self.app.copy_clipboard(data))
                 if path=='/api/clipboard/paste':return self.json(self.app.paste_clipboard(data),201)
                 if path=='/api/import':return self.json(self.app.jobs.submit(data.get('project_id'),data.get('category','references'),data.get('paths',[]),data.get('folder_id',''),mode=data.get('mode','reference'),move_owned=data.get('move_owned',False)),202)
                 if path=='/api/project-files/sync':

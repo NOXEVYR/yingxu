@@ -1,5 +1,7 @@
 # 映序 API v1
 
+`POST /api/clipboard/copy {project_id,ids}` 在 Windows 上把指定项目中已登记的本地素材放入系统的文件剪贴板。一次最多 128 个素材 ID，全部验证后写入，返回 `{count}`。沿用同源与会话令牌要求。
+
 `POST /api/clipboard/paste {project_id,category,folder_id?}` 仅在用户发起粘贴时读取本机剪贴板，优先复制本地文件；没有文件列表时读取位图、转换为 PNG 并保留透明度，再通过既有上传流程写入指定分类/子目录。同名自动编号，不覆盖原文件。位图最多 4000 万像素、64 MiB；不解释文本路径或图片网址。返回 `{items,job_ids,error}`，沿用同源与会话令牌要求。
 
 本文保留历次契约，并追加 0.4.10 项目存放位置与自动迁移接口；各平台实际已发布下载与边界见 [README](README.md)。
